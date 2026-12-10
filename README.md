@@ -1,36 +1,72 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Dhafra Water Ledger (سجل مياه الظفرة)
 
-## Getting Started
+**Team 404: Footprint Not Found** · **Tatweer Hackathon Edition 2 (Al Dhafra, UAE — Track 1: Environment)**
 
-First, run the development server:
+A zero-hardware **WhatsApp Business Assistant + Farm Owner Dashboard** built for Al Dhafra's **7,513 date palm farms (2.35M date palms)**. Farm workers receive daily **6:00 AM irrigation valve runtimes** in **Urdu, Hindi, Arabic, or English** via WhatsApp, submit Friday borehole water-meter photos for OCR verification, and report broken valves with instant Liwa spare-part matching—all synced live to the Farm Owner Dashboard.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+---
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## The Al Dhafra Challenge
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- **Scale:** 7,513 date palm farms across Al Dhafra (Liwa, Mezaira'a, Arada, Madinat Zayed) supporting **2.35 million date palms**.
+- **Over-Irrigation:** Traditional fixed-timer and flood schedules frequently pump **~300 L/palm/day**, whereas FAO-56 winter/moderate-ET0 date palm demand ranges between **60–180 L/palm/day** depending on irrigation efficiency and salinity leaching.
+- **Salinity Stress:** Over **60% of regional boreholes** exhibit elevated groundwater salinity (**20–40+ dS/m**), requiring disciplined salt-leaching flushes rather than blind daily over-pumping.
+- **Hardware Barrier:** Deploying IoT soil probes and telemetry controllers across thousands of remote farms is slow and capital-intensive. Workers already use **WhatsApp** every morning.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+---
 
-## Learn More
+## Architecture & Tech Stack
 
-To learn more about Next.js, take a look at the following resources:
+- **Framework:** Next.js (App Router, TypeScript) + Tailwind CSS + Lucide React + Recharts
+- **Live Evapotranspiration Weather:** Fetches real-time daily FAO-56 Reference Evapotranspiration (`et0_fao_evapotranspiration`) and max temperature for Liwa (`23.13°N, 53.78°E`) via the keyless [Open-Meteo API](https://open-meteo.com/), with an automatic offline fallback (`ET0 = 3.5 mm/day`).
+- **FAO-56 Date Palm & Leaching Engine (`src/lib/irrigation.ts`):**
+  - Calculates crop water requirement ($ET_c = ET_0 \times K_c \times A_{canopy}$)
+  - Adjusts for groundwater salinity leaching fraction (`+15%` Low, `+30%` Medium, `+40%` High)
+  - Scales by delivery mode efficiency (`Drip 85%`, `Bubbler 75%`, `Flood Basin 60%`)
+  - Outputs exact **valve runtime minutes** and litres/palm savings vs. the 300 L baseline.
+- **WhatsApp Business Cloud API Webhook (`src/app/api/whatsapp/webhook/route.ts`):**
+  - `GET /api/whatsapp/webhook`: Official Meta webhook verification (`hub.mode=subscribe`, `hub.verify_token`, `hub.challenge`) + `?mode=logs` inspection endpoint.
+  - `POST /api/whatsapp/webhook`: Parses both official Meta Cloud API payloads and interactive dashboard simulator payloads, classifies intent (`runtime`, `ocr`, `sos`), computes live FAO-56 schedule, and optionally dispatches replies via Meta Graph API (`v21.0`).
+- **Zero-DB Hackathon Persistence:** Pre-loaded realistic Al Dhafra farms (`Al Mazrouei Date Farm`, `Al Mansoori Oasis Farm`, `Al Dhaheri Heritage Grove`) synced to browser `localStorage` so zero external database setup is required.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Local Setup & WhatsApp Webhook Testing
 
-## Deploy on Vercel
+1. **Install & run locally:**
+   ```bash
+   npm install
+   cp .env.example .env.local
+   npm run dev
+   ```
+   Open [http://localhost:3000](http://localhost:3000).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+2. **Environment variables (`.env.example`):**
+   ```env
+   WHATSAPP_TOKEN=your_meta_cloud_api_access_token
+   WHATSAPP_PHONE_NUMBER_ID=your_whatsapp_business_phone_number_id
+   WHATSAPP_VERIFY_TOKEN=dhafra_water_verify_2026
+   ```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+3. **Verify the WhatsApp Webhook (`GET` & `POST`):**
+   ```bash
+   # Meta Webhook Verification
+   curl "http://localhost:3000/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=dhafra_water_verify_2026&hub.challenge=123456"
+
+   # Simulate incoming Urdu worker runtime query
+   curl -X POST http://localhost:3000/api/whatsapp/webhook \
+     -H "Content-Type: application/json" \
+     -d '{"from":"+971504821930","text":"runtime","language":"ur","palmCount":313,"mode":"drip","salinity":"high"}'
+   ```
+
+---
+
+## Real-Farmer Field Testing Plan (Dec 11–15, 2026)
+
+| Date | Milestone | Location / Participants | Success Metric |
+| :--- | :--- | :--- | :--- |
+| **Dec 11** | Baseline audit & WhatsApp onboarding | 3 partner farms in **Mezaira'a & Arada, Liwa** | Borehole flow-rate calibration + worker language setup (Urdu/Hindi/Arabic) |
+| **Dec 12** | First automated 6:00 AM ET0 push + Salt-Leaching Flush | Live Open-Meteo feed for Liwa (`23.13°N, 53.78°E`) | Worker replies `1` on valve close within ±10 min of target runtime |
+| **Dec 13** | Friday Borehole Meter Photo OCR pilot | Existing analog/digital farm borehole meters | ≥95% OCR digit extraction accuracy synced to Owner Dashboard |
+| **Dec 14** | Broken Valve SOS & Mezaira'a Hardware Match drill | Zone B valve failure simulation + local supplier check | Owner alert + Mezaira'a souq spare-part match confirmed < 60 min |
+| **Dec 15** | 5-Day Water Savings Review & Hackathon Demo | Farm owners + Tatweer Hackathon judges | Quantified L/palm reduction vs. 300 L/day historical baseline |
