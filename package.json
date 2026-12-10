@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "pages:deploy": "npm run build && npx wrangler pages deploy out --project-name=dhafra-water-ledger --branch=main"
   },
   "dependencies": {
     "lucide-react": "^1.89.0",

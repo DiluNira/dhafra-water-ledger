@@ -79,9 +79,26 @@ function buildDefaultState(): PersistedState {
 export default function DashboardClient({
   initialWeather,
 }: DashboardClientProps) {
-  const [weather] = useState<WeatherData>(initialWeather);
+  const [weather, setWeather] = useState<WeatherData>(initialWeather);
   const [state, setState] = useState<PersistedState>(buildDefaultState);
   const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/weather", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<WeatherData>) : null))
+      .then((live) => {
+        if (active && live && typeof live.et0 === "number") {
+          setWeather(live);
+        }
+      })
+      .catch(() => {
+        // Keep initialWeather on error
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;

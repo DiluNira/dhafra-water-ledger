@@ -1,13 +1,17 @@
-import { NextRequest, NextResponse } from "next/server";
 import {
   IrrigationMode,
   SalinityTier,
   WorkerLanguage,
   calculateIrrigation,
-} from "@/lib/irrigation";
-import { formatDailyPushMessage } from "@/lib/messages";
-import { LIWA_SPARE_MATCH } from "@/lib/farms";
-import { fetchLiwaWeather } from "@/lib/weather";
+} from "../../../src/lib/irrigation";
+import { formatDailyPushMessage } from "../../../src/lib/messages";
+import { LIWA_SPARE_MATCH } from "../../../src/lib/farms";
+import { fetchLiwaWeather } from "../../../src/lib/weather";
+
+interface PagesContext {
+  request: Request;
+  env: Record<string, string | undefined>;
+}
 
 export interface WebhookLogEntry {
   id: string;
@@ -30,22 +34,27 @@ function recordEvent(entry: WebhookLogEntry) {
   }
 }
 
-function isRealSecret(val: string | undefined, placeholderPrefix: string): val is string {
-  return Boolean(val && val.trim().length > 0 && !val.startsWith(placeholderPrefix));
+function isRealSecret(
+  val: string | undefined,
+  placeholderPrefix: string
+): val is string {
+  return Boolean(
+    val && val.trim().length > 0 && !val.startsWith(placeholderPrefix)
+  );
 }
 
 /**
- * Meta WhatsApp Business Cloud API Webhook Verification (GET)
+ * Cloudflare Pages Function: Meta WhatsApp Business Cloud API Webhook Verification (GET)
  * Also supports ?mode=logs for inspecting recent webhook events.
  */
-export async function GET(request: NextRequest) {
-  const { searchParams } = new URL(request.url);
+export async function onRequestGet(context: PagesContext) {
+  const { searchParams } = new URL(context.request.url);
   const mode = searchParams.get("hub.mode");
   const token = searchParams.get("hub.verify_token");
   const challenge = searchParams.get("hub.challenge");
 
   if (searchParams.get("mode") === "logs") {
-    return NextResponse.json(
+    return Response.json(
       {
         status: "connected",
         count: recentWebhookEvents.length,
@@ -56,16 +65,16 @@ export async function GET(request: NextRequest) {
   }
 
   const expectedToken =
-    process.env.WHATSAPP_VERIFY_TOKEN || "dhafra_water_verify_2026";
+    context.env.WHATSAPP_VERIFY_TOKEN || "dhafra_water_verify_2026";
 
   if (mode === "subscribe" && token === expectedToken && challenge !== null) {
-    return new NextResponse(challenge, {
+    return new Response(challenge, {
       status: 200,
       headers: { "Content-Type": "text/plain" },
     });
   }
 
-  return NextResponse.json(
+  return Response.json(
     { error: "Webhook verification failed" },
     { status: 403 }
   );
@@ -121,14 +130,14 @@ function detectIntent(
 }
 
 /**
- * Meta WhatsApp Business Cloud API Incoming Webhook & Simulator Handler (POST)
+ * Cloudflare Pages Function: Meta WhatsApp Business Cloud API Incoming Webhook & Simulator Handler (POST)
  */
-export async function POST(request: NextRequest) {
+export async function onRequestPost(context: PagesContext) {
   let body: MetaWebhookBody = {};
   try {
-    body = (await request.json()) as MetaWebhookBody;
+    body = (await context.request.json()) as MetaWebhookBody;
   } catch {
-    return NextResponse.json(
+    return Response.json(
       { ok: false, error: "Invalid JSON payload" },
       { status: 400 }
     );
@@ -196,8 +205,8 @@ export async function POST(request: NextRequest) {
   }
 
   let metaDispatched = false;
-  const token = process.env.WHATSAPP_TOKEN;
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const token = context.env.WHATSAPP_TOKEN;
+  const phoneNumberId = context.env.WHATSAPP_PHONE_NUMBER_ID;
 
   if (
     isRealSecret(token, "your_") &&
@@ -241,7 +250,7 @@ export async function POST(request: NextRequest) {
     metaDispatched,
   });
 
-  return NextResponse.json(
+  return Response.json(
     {
       ok: true,
       intent,

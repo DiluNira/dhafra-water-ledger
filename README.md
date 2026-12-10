@@ -2,6 +2,9 @@
 
 **Team 404: Footprint Not Found** · **Tatweer Hackathon Edition 2 (Al Dhafra, UAE — Track 1: Environment)**
 
+- **Live Deployment (Cloudflare Pages):** https://dhafra-water-ledger.pages.dev
+- **Live WhatsApp Webhook:** https://dhafra-water-ledger.pages.dev/api/whatsapp/webhook
+
 A zero-hardware **WhatsApp Business Assistant + Farm Owner Dashboard** built for Al Dhafra's **7,513 date palm farms (2.35M date palms)**. Farm workers receive daily **6:00 AM irrigation valve runtimes** in **Urdu, Hindi, Arabic, or English** via WhatsApp, submit Friday borehole water-meter photos for OCR verification, and report broken valves with instant Liwa spare-part matching—all synced live to the Farm Owner Dashboard.
 
 ---
@@ -17,14 +20,14 @@ A zero-hardware **WhatsApp Business Assistant + Farm Owner Dashboard** built for
 
 ## Architecture & Tech Stack
 
-- **Framework:** Next.js (App Router, TypeScript) + Tailwind CSS + Lucide React + Recharts
-- **Live Evapotranspiration Weather:** Fetches real-time daily FAO-56 Reference Evapotranspiration (`et0_fao_evapotranspiration`) and max temperature for Liwa (`23.13°N, 53.78°E`) via the keyless [Open-Meteo API](https://open-meteo.com/), with an automatic offline fallback (`ET0 = 3.5 mm/day`).
+- **Framework & Hosting:** Next.js (App Router static export, TypeScript) + Tailwind CSS + Lucide React + Recharts deployed on **Cloudflare Pages** (`*.pages.dev`) with **Cloudflare Pages Functions** (`functions/api/`).
+- **Live Evapotranspiration Weather (`functions/api/weather.ts`):** Fetches real-time daily FAO-56 Reference Evapotranspiration (`et0_fao_evapotranspiration`) and max temperature for Liwa (`23.13°N, 53.78°E`) via the keyless [Open-Meteo API](https://open-meteo.com/), with an automatic offline fallback (`ET0 = 3.5 mm/day`).
 - **FAO-56 Date Palm & Leaching Engine (`src/lib/irrigation.ts`):**
   - Calculates crop water requirement ($ET_c = ET_0 \times K_c \times A_{canopy}$)
   - Adjusts for groundwater salinity leaching fraction (`+15%` Low, `+30%` Medium, `+40%` High)
   - Scales by delivery mode efficiency (`Drip 85%`, `Bubbler 75%`, `Flood Basin 60%`)
   - Outputs exact **valve runtime minutes** and litres/palm savings vs. the 300 L baseline.
-- **WhatsApp Business Cloud API Webhook (`src/app/api/whatsapp/webhook/route.ts`):**
+- **WhatsApp Business Cloud API Webhook (`functions/api/whatsapp/webhook.ts`):**
   - `GET /api/whatsapp/webhook`: Official Meta webhook verification (`hub.mode=subscribe`, `hub.verify_token`, `hub.challenge`) + `?mode=logs` inspection endpoint.
   - `POST /api/whatsapp/webhook`: Parses both official Meta Cloud API payloads and interactive dashboard simulator payloads, classifies intent (`runtime`, `ocr`, `sos`), computes live FAO-56 schedule, and optionally dispatches replies via Meta Graph API (`v21.0`).
 - **Zero-DB Hackathon Persistence:** Pre-loaded realistic Al Dhafra farms (`Al Mazrouei Date Farm`, `Al Mansoori Oasis Farm`, `Al Dhaheri Heritage Grove`) synced to browser `localStorage` so zero external database setup is required.
@@ -33,28 +36,28 @@ A zero-hardware **WhatsApp Business Assistant + Farm Owner Dashboard** built for
 
 ## Local Setup & WhatsApp Webhook Testing
 
-1. **Install & run locally:**
+1. **Build & deploy to Cloudflare Pages:**
    ```bash
    npm install
-   cp .env.example .env.local
-   npm run dev
+   npm run build
+   npx wrangler pages deploy out --project-name=dhafra-water-ledger --branch=main
    ```
-   Open [http://localhost:3000](http://localhost:3000).
+   Or test the static export + Functions locally with `npx wrangler pages dev out`.
 
-2. **Environment variables (`.env.example`):**
+2. **Environment variables (`.env.example` / Cloudflare Pages Secrets):**
    ```env
    WHATSAPP_TOKEN=your_meta_cloud_api_access_token
    WHATSAPP_PHONE_NUMBER_ID=your_whatsapp_business_phone_number_id
    WHATSAPP_VERIFY_TOKEN=dhafra_water_verify_2026
    ```
 
-3. **Verify the WhatsApp Webhook (`GET` & `POST`):**
+3. **Verify the Live WhatsApp Webhook (`GET` & `POST`):**
    ```bash
    # Meta Webhook Verification
-   curl "http://localhost:3000/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=dhafra_water_verify_2026&hub.challenge=123456"
+   curl "https://dhafra-water-ledger.pages.dev/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=dhafra_water_verify_2026&hub.challenge=123456"
 
    # Simulate incoming Urdu worker runtime query
-   curl -X POST http://localhost:3000/api/whatsapp/webhook \
+   curl -X POST https://dhafra-water-ledger.pages.dev/api/whatsapp/webhook \
      -H "Content-Type: application/json" \
      -d '{"from":"+971504821930","text":"runtime","language":"ur","palmCount":313,"mode":"drip","salinity":"high"}'
    ```
