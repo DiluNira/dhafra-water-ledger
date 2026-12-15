@@ -5,14 +5,12 @@ import {
   Bar,
   CartesianGrid,
   ComposedChart,
-  Legend,
   Line,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { CheckCircle2 } from "lucide-react";
 import { LedgerDayPoint } from "@/lib/farms";
 
 interface WaterLedgerChartProps {
@@ -54,87 +52,127 @@ export default function WaterLedgerChart({
     isOcrVerified: point.isOcrVerified,
   }));
 
-  const unitSuffix = unit === "total_kl" ? "kL" : "L/tree";
+  const todayPoint = data[data.length - 1];
+  const todayActualKl = todayPoint
+    ? (todayPoint.verifiedActualLitres / 1000).toFixed(1)
+    : "0.0";
+  const todayBaseKl = todayPoint
+    ? (todayPoint.baselineLitres / 1000).toFixed(1)
+    : "0.0";
+
+  const unitSuffix = unit === "total_kl" ? "kL" : "L/palm";
 
   return (
-    <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-base font-semibold text-slate-900">
-              30-Day Water Ledger
+    <section
+      className="bg-white border border-[rgba(23,23,21,0.09)] rounded-2xl p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)] cinema-stage-enter"
+      style={{ ["--stagger-idx" as string]: 1 }}
+    >
+      {/* Headline before trend */}
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-5">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h2 className="text-[16px] font-medium text-[#171715]">
+              30-day water ledger
             </h2>
             {ocrJustVerified && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Friday Borehole OCR Synced
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-[#e8f1f3] px-2 py-0.5 text-xs font-medium text-[#0f4c5c]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#157347]" />
+                Friday borehole OCR synced
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Historical 300 L/tree baseline vs. FAO-56 recommended &amp;
-            OCR-verified litres pumped ({palmCount.toLocaleString()} palms)
+          <p className="text-[13px] text-[#52504a] tabular-nums">
+            Today: {todayActualKl} kL pumped vs {todayBaseKl} kL historical baseline across{" "}
+            {palmCount.toLocaleString()} palms
           </p>
         </div>
 
-        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 self-start">
+        <div className="inline-flex rounded-lg border border-[rgba(23,23,21,0.1)] bg-[#faf9f6] p-1 self-start shrink-0">
           <button
             type="button"
             onClick={() => setUnit("total_kl")}
-            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors duration-150 cursor-pointer ${
               unit === "total_kl"
-                ? "bg-[#0f4c5c] text-white shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
+                ? "bg-[#0f4c5c] text-white"
+                : "text-[#52504a] hover:text-[#171715]"
             }`}
           >
-            Farm Total (kL)
+            Farm total (kL)
           </button>
           <button
             type="button"
             onClick={() => setUnit("per_tree")}
-            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors duration-150 cursor-pointer ${
               unit === "per_tree"
-                ? "bg-[#0f4c5c] text-white shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
+                ? "bg-[#0f4c5c] text-white"
+                : "text-[#52504a] hover:text-[#171715]"
             }`}
           >
-            Per Palm (L/tree)
+            Per palm (L)
           </button>
         </div>
       </div>
 
-      <div className="w-full min-w-0 h-[300px]">
+      {/* Inline series markers instead of floating legend */}
+      <div className="flex flex-wrap items-center gap-5 text-xs text-[#52504a] mb-3">
+        <span className="inline-flex items-center gap-2">
+          <span className="w-2.5 h-2.5 rounded-xs bg-[#0f4c5c]" />
+          Verified pumped
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <span className="w-2.5 h-2.5 rounded-xs bg-[#d6d3cd]" />
+          FAO-56 target
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <span className="w-4 border-t border-dashed border-[#8a867e]" />
+          300 L/palm baseline
+        </span>
+      </div>
+
+      <div className="w-full min-w-0 h-[288px]">
         {mounted ? (
-          <ResponsiveContainer width="100%" height={300}>
+          <ResponsiveContainer width="100%" height={288}>
             <ComposedChart
               data={chartData}
-              margin={{ top: 10, right: 12, left: -12, bottom: 0 }}
+              margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
             >
               <CartesianGrid
-                strokeDasharray="3 3"
-                stroke="#e2e8f0"
+                strokeDasharray="2 3"
+                stroke="rgba(23,23,21,0.07)"
                 vertical={false}
               />
               <XAxis
                 dataKey="dateLabel"
-                tick={{ fontSize: 11, fill: "#64748b" }}
+                tick={{
+                  fontSize: 11,
+                  fill: "#736f67",
+                  fontFamily:
+                    "ui-monospace, SFMono-Regular, Menlo, Monaco, monospace",
+                }}
                 interval={4}
-                axisLine={{ stroke: "#cbd5e1" }}
+                axisLine={{ stroke: "rgba(23,23,21,0.12)" }}
                 tickLine={false}
               />
               <YAxis
-                tick={{ fontSize: 11, fill: "#64748b" }}
+                tick={{
+                  fontSize: 11,
+                  fill: "#736f67",
+                  fontFamily:
+                    "ui-monospace, SFMono-Regular, Menlo, Monaco, monospace",
+                }}
                 axisLine={false}
                 tickLine={false}
                 unit={unit === "total_kl" ? "k" : ""}
               />
               <Tooltip
+                cursor={{ fill: "rgba(15,76,92,0.04)" }}
                 contentStyle={{
                   backgroundColor: "#ffffff",
-                  borderColor: "#cbd5e1",
-                  borderRadius: "10px",
+                  borderColor: "rgba(23,23,21,0.12)",
+                  borderRadius: "8px",
                   fontSize: "12px",
-                  boxShadow: "0 4px 12px rgba(15,76,92,0.08)",
+                  color: "#171715",
+                  boxShadow: "0 4px 12px rgba(23,23,21,0.06)",
                 }}
                 formatter={(
                   value: number | string | ReadonlyArray<string | number> | undefined,
@@ -146,38 +184,34 @@ export default function WaterLedgerChart({
                   return [`${displayVal} ${unitSuffix}`, String(name ?? "")];
                 }}
               />
-              <Legend
-                wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }}
-                iconType="circle"
-              />
               <Bar
                 dataKey="recommended"
-                name="FAO-56 Recommended"
-                fill="#0f4c5c"
-                radius={[3, 3, 0, 0]}
-                barSize={9}
+                name="FAO-56 target"
+                fill="#d6d3cd"
+                radius={[2, 2, 0, 0]}
+                barSize={7}
               />
               <Bar
                 dataKey="actual"
-                name="OCR-Verified Pumped"
-                fill="#10b981"
-                radius={[3, 3, 0, 0]}
-                barSize={9}
+                name="Verified pumped"
+                fill="#0f4c5c"
+                radius={[2, 2, 0, 0]}
+                barSize={7}
               />
               <Line
                 type="monotone"
                 dataKey="baseline"
-                name="Historical Baseline (300 L/tree)"
-                stroke="#94a3b8"
-                strokeWidth={2}
-                strokeDasharray="5 4"
+                name="300 L/palm baseline"
+                stroke="#8a867e"
+                strokeWidth={1.5}
+                strokeDasharray="4 4"
                 dot={false}
               />
             </ComposedChart>
           </ResponsiveContainer>
         ) : (
-          <div className="w-full h-full rounded-xl bg-slate-50 border border-dashed border-slate-200 flex items-center justify-center text-xs text-slate-400">
-            Loading 30-Day Ledger Chart…
+          <div className="w-full h-full rounded-xl bg-[#faf9f6] border border-[rgba(23,23,21,0.08)] flex items-center justify-center text-xs text-[#736f67]">
+            Loading 30-day ledger
           </div>
         )}
       </div>

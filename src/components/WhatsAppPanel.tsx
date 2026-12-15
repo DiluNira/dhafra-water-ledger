@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Camera,
@@ -9,11 +9,16 @@ import {
   MapPin,
   MessageSquare,
   Send,
-  Sparkles,
   Wrench,
 } from "lucide-react";
 import { ChatMessage, LIWA_SPARE_MATCH, SparePartMatch } from "@/lib/farms";
 import { IrrigationMode, SalinityTier, WorkerLanguage } from "@/lib/irrigation";
+
+export interface WhatsAppSimulatorHandle {
+  push: () => void;
+  ocr: () => void;
+  sos: () => void;
+}
 
 interface WhatsAppPanelProps {
   farmName: string;
@@ -28,6 +33,7 @@ interface WhatsAppPanelProps {
   onAppendMessages: (newMsgs: ChatMessage[]) => void;
   onMeterOcrVerified: (pumpedLitresToday: number, savedLitresToday: number) => void;
   onTriggerSos: (match: SparePartMatch) => void;
+  actionRef?: React.RefObject<WhatsAppSimulatorHandle | null>;
 }
 
 function nowTimeLabel() {
@@ -48,44 +54,57 @@ export default function WhatsAppPanel({
   onAppendMessages,
   onMeterOcrVerified,
   onTriggerSos,
+  actionRef,
 }: WhatsAppPanelProps) {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [composerText, setComposerText] = useState("");
+  const streamRef = useRef<HTMLDivElement | null>(null);
 
-  async function callWebhook(
-    payload: Record<string, unknown>
-  ): Promise<{
-    replyText: string;
-    dir: "rtl" | "ltr";
-    calculation: {
-      totalDailyLitres: number;
-      baselineDailyLitres: number;
-      grossLitresPerTree: number;
-      runtimeMinutes: number;
-    };
-  } | null> {
-    try {
-      const res = await fetch("/api/whatsapp/webhook", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          from: workerPhone,
-          farmName,
-          palmCount,
-          mode,
-          salinity,
-          language,
-          ...payload,
-        }),
-      });
-      if (!res.ok) return null;
-      return await res.json();
-    } catch {
-      return null;
+  useEffect(() => {
+    const el = streamRef.current;
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
     }
-  }
+  }, [messages.length]);
 
-  async function handleSendDailyPush() {
+  const callWebhook = useCallback(
+    async (
+      payload: Record<string, unknown>
+    ): Promise<{
+      replyText: string;
+      dir: "rtl" | "ltr";
+      calculation: {
+        totalDailyLitres: number;
+        baselineDailyLitres: number;
+        grossLitresPerTree: number;
+        runtimeMinutes: number;
+      };
+    } | null> => {
+      try {
+        const res = await fetch("/api/whatsapp/webhook", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            from: workerPhone,
+            farmName,
+            palmCount,
+            mode,
+            salinity,
+            language,
+            ...payload,
+          }),
+        });
+        if (!res.ok) return null;
+        return await res.json();
+      } catch {
+        return null;
+      }
+    },
+    [workerPhone, farmName, palmCount, mode, salinity, language]
+  );
+
+  const handleSendDailyPush = useCallback(async () => {
+    if (busyAction !== null) return;
     setBusyAction("push");
     const pushLanguage: WorkerLanguage =
       language === "ur" || language === "ar" ? language : "ur";
@@ -101,7 +120,7 @@ export default function WhatsAppPanel({
         {
           id: `msg-${Date.now()}-push`,
           sender: "assistant",
-          senderLabel: "Dhafra Water Ledger Bot (6:00 AM Push)",
+          senderLabel: "Dhafra Water Ledger (06:00)",
           timestamp: nowTimeLabel(),
           dir: data.dir,
           text: data.replyText,
@@ -109,9 +128,10 @@ export default function WhatsAppPanel({
       ]);
     }
     setBusyAction(null);
-  }
+  }, [busyAction, language, callWebhook, onAppendMessages]);
 
-  async function handleSimulateMeterOcr() {
+  const handleSimulateMeterOcr = useCallback(async () => {
+    if (busyAction !== null) return;
     setBusyAction("ocr");
     const timeLabel = nowTimeLabel();
     const data = await callWebhook({
@@ -133,18 +153,18 @@ export default function WhatsAppPanel({
           senderLabel: workerName,
           timestamp: timeLabel,
           dir: "ltr",
-          text: `Friday borehole meter photo uploaded (${meterId}).`,
+          text: `Friday borehole meter photo uploaded (${meterId})`,
           attachment: {
             type: "meter_ocr",
-            title: `Borehole Meter ${meterId}`,
-            subtitle: `OCR Digits: 04,892.4 m³ · Flow: ${pumped.toLocaleString()} L`,
-            badge: "OCR 99.1% Match",
+            title: `Borehole meter ${meterId}`,
+            subtitle: `04,892.4 m³ · Flow: ${pumped.toLocaleString()} L`,
+            badge: "OCR 99.1% verified",
           },
         },
         {
           id: `msg-${Date.now()}-ocr-out`,
           sender: "assistant",
-          senderLabel: "Dhafra Water Ledger Bot",
+          senderLabel: "Dhafra Water Ledger",
           timestamp: timeLabel,
           dir: "ltr",
           text: data.replyText,
@@ -154,9 +174,10 @@ export default function WhatsAppPanel({
       onMeterOcrVerified(pumped, saved);
     }
     setBusyAction(null);
-  }
+  }, [busyAction, callWebhook, meterId, workerName, onAppendMessages, onMeterOcrVerified]);
 
-  async function handleTriggerSos() {
+  const handleTriggerSos = useCallback(async () => {
+    if (busyAction !== null) return;
     setBusyAction("sos");
     const timeLabel = nowTimeLabel();
     const data = await callWebhook({
@@ -172,18 +193,18 @@ export default function WhatsAppPanel({
           senderLabel: workerName,
           timestamp: timeLabel,
           dir: "ltr",
-          text: "SOS! Zone B 2-inch PVC main valve cracked & leaking.",
+          text: "SOS — Zone B 2-inch PVC main valve cracked and leaking",
           attachment: {
             type: "broken_valve",
-            title: 'Zone B · 2" PVC Valve Crack',
-            subtitle: "Photo flagged as Urgent Hydraulic Leak",
-            badge: "SOS Dispatched",
+            title: 'Zone B · 2" PVC valve crack',
+            subtitle: "Flagged as urgent hydraulic leak",
+            badge: "SOS logged",
           },
         },
         {
           id: `msg-${Date.now()}-sos-out`,
           sender: "assistant",
-          senderLabel: "Dhafra Water Ledger Bot",
+          senderLabel: "Dhafra Water Ledger",
           timestamp: timeLabel,
           dir: "ltr",
           text: data.replyText,
@@ -193,7 +214,22 @@ export default function WhatsAppPanel({
       onTriggerSos(LIWA_SPARE_MATCH);
     }
     setBusyAction(null);
-  }
+  }, [busyAction, callWebhook, workerName, onAppendMessages, onTriggerSos]);
+
+  useEffect(() => {
+    if (!actionRef) return;
+    actionRef.current = {
+      push: () => {
+        void handleSendDailyPush();
+      },
+      ocr: () => {
+        void handleSimulateMeterOcr();
+      },
+      sos: () => {
+        void handleTriggerSos();
+      },
+    };
+  }, [actionRef, handleSendDailyPush, handleSimulateMeterOcr, handleTriggerSos]);
 
   async function handleSendCustomMessage(e: React.FormEvent) {
     e.preventDefault();
@@ -218,7 +254,7 @@ export default function WhatsAppPanel({
       const replyMsg: ChatMessage = {
         id: `msg-${Date.now()}-custom-out`,
         sender: "assistant",
-        senderLabel: "Dhafra Water Ledger Bot",
+        senderLabel: "Dhafra Water Ledger",
         timestamp: timeLabel,
         dir: data.dir,
         text: data.replyText,
@@ -238,39 +274,44 @@ export default function WhatsAppPanel({
   }
 
   return (
-    <section className="bg-white border border-slate-200 rounded-2xl shadow-xs flex flex-col h-full overflow-hidden">
-      {/* Header */}
-      <div className="px-5 py-4 border-b border-slate-200 bg-[#0f4c5c] text-white">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center">
-              <MessageSquare className="w-4 h-4 text-emerald-300" />
+    <section
+      className="bg-white border border-[rgba(23,23,21,0.09)] rounded-2xl shadow-[0_1px_2px_rgba(0,0,0,0.04)] flex flex-col h-full overflow-hidden cinema-stage-enter"
+      style={{ ["--stagger-idx" as string]: 2 }}
+    >
+      {/* Instrument Header */}
+      <div className="px-5 py-4 border-b border-[rgba(23,23,21,0.09)] bg-[#171715] text-[#f6f5f1]">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
+              <MessageSquare
+                className="w-4 h-4 text-[#a7d4dc]"
+                strokeWidth={1.5}
+              />
             </div>
-            <div>
-              <h2 className="text-sm font-semibold leading-tight">
-                Live WhatsApp Business Stream
+            <div className="min-w-0">
+              <h2 className="text-sm font-medium leading-tight truncate">
+                WhatsApp field stream
               </h2>
-              <p className="text-xs text-teal-100/85">
-                Worker: {workerName} ({workerPhone})
+              <p className="text-xs text-[#a8a49c] font-mono-tabular truncate mt-0.5">
+                {workerName} · {workerPhone}
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-300/30 px-2.5 py-1 text-[11px] font-medium text-emerald-100">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          <span className="inline-flex items-center gap-1.5 rounded-md bg-white/10 px-2 py-1 text-[11px] font-mono-tabular text-[#d6d3cd] shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#4cc38a]" />
             /api/whatsapp/webhook
           </span>
         </div>
       </div>
 
-      {/* 3 One-Click Judge Demo Buttons */}
-      <div className="p-3.5 bg-slate-50 border-b border-slate-200 space-y-2">
+      {/* Field Dispatch Simulator */}
+      <div className="p-4 bg-[#faf9f6] border-b border-[rgba(23,23,21,0.09)] space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1">
-            <Sparkles className="w-3.5 h-3.5 text-[#0f4c5c]" />
-            One-Click Judge Simulator
+          <span className="text-xs font-medium text-[#52504a]">
+            Field dispatch simulator
           </span>
-          <span className="text-[11px] text-slate-400">
-            Syncs live to KPIs &amp; Chart
+          <span className="text-[11px] text-[#736f67] font-mono-tabular">
+            Live sync
           </span>
         </div>
 
@@ -278,108 +319,147 @@ export default function WhatsAppPanel({
           <button
             type="button"
             disabled={busyAction !== null}
-            onClick={handleSendDailyPush}
-            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#0f4c5c] hover:bg-[#0a3642] disabled:opacity-60 text-white text-xs font-medium transition-colors cursor-pointer"
+            onClick={() => void handleSendDailyPush()}
+            className="w-full min-h-[40px] flex items-center justify-between px-3.5 py-2 rounded-lg bg-[#0f4c5c] hover:bg-[#0a3844] active:scale-[0.99] disabled:opacity-60 text-white text-xs font-medium transition-[background-color,transform] duration-150 cursor-pointer"
           >
             <span className="flex items-center gap-2">
               {busyAction === "push" ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} />
               ) : (
-                <Send className="w-4 h-4 text-emerald-300" />
+                <Send className="w-4 h-4 text-[#a7d4dc]" strokeWidth={1.5} />
               )}
-              Send 6:00 AM Push (Urdu/Arabic)
+              Send 06:00 push (Urdu / Arabic)
             </span>
-            <span className="text-[10px] bg-white/15 px-2 py-0.5 rounded-md">
-              Live Open-Meteo ET0
-            </span>
+            <kbd className="px-1.5 py-0.5 text-[10px] font-mono-tabular bg-white/15 rounded-sm text-white/90">
+              P
+            </kbd>
           </button>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button
               type="button"
               disabled={busyAction !== null}
-              onClick={handleSimulateMeterOcr}
-              className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+              onClick={() => void handleSimulateMeterOcr()}
+              className="min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white hover:bg-[#efede7] active:scale-[0.985] border border-[rgba(23,23,21,0.12)] text-[#171715] text-xs font-medium transition-[background-color,border-color,transform] duration-150 cursor-pointer disabled:opacity-60"
             >
-              {busyAction === "ocr" ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Camera className="w-3.5 h-3.5 text-emerald-700" />
-              )}
-              Simulate Worker Meter Photo OCR
+              <span className="flex items-center gap-2 truncate">
+                {busyAction === "ocr" ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-[#0f4c5c]" strokeWidth={1.5} />
+                ) : (
+                  <Camera className="w-4 h-4 text-[#52504a]" strokeWidth={1.5} />
+                )}
+                <span className="truncate">Friday meter OCR</span>
+              </span>
+              <kbd className="px-1.5 py-0.5 text-[10px] font-mono-tabular bg-[#efede7] rounded-sm text-[#52504a] shrink-0">
+                M
+              </kbd>
             </button>
 
             <button
               type="button"
               disabled={busyAction !== null}
-              onClick={handleTriggerSos}
-              className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-900 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+              onClick={() => void handleTriggerSos()}
+              className="min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white hover:bg-[#fdf2f2] active:scale-[0.985] border border-[rgba(185,28,28,0.22)] text-[#991b1b] text-xs font-medium transition-[background-color,border-color,transform] duration-150 cursor-pointer disabled:opacity-60"
             >
-              {busyAction === "sos" ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-              )}
-              Trigger Broken Valve Photo SOS
+              <span className="flex items-center gap-2 truncate">
+                {busyAction === "sos" ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-[#b91c1c]" strokeWidth={1.5} />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-[#b91c1c]" strokeWidth={1.5} />
+                )}
+                <span className="truncate">Zone B valve SOS</span>
+              </span>
+              <kbd className="px-1.5 py-0.5 text-[10px] font-mono-tabular bg-[#fee2e2] rounded-sm text-[#991b1b] shrink-0">
+                S
+              </kbd>
             </button>
           </div>
         </div>
       </div>
 
       {/* Chat Stream */}
-      <div className="flex-1 min-h-[360px] max-h-[520px] overflow-y-auto p-4 space-y-3 bg-[#efeae2]/65">
+      <div
+        ref={streamRef}
+        className="flex-1 min-h-[360px] max-h-[500px] overflow-y-auto p-4 space-y-3 bg-[#f1efe9]"
+      >
         {messages.map((msg) => {
           const isAssistant = msg.sender === "assistant";
+          const odometerDigits = ["0", "4", "8", "9", "2"];
+
           return (
             <div
               key={msg.id}
-              className={`flex flex-col ${
+              className={`flex flex-col cinema-msg-enter ${
                 isAssistant ? "items-end" : "items-start"
               }`}
             >
               <div
-                className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 shadow-xs border ${
+                className={`max-w-[92%] rounded-xl px-3.5 py-2.5 border ${
                   isAssistant
-                    ? "bg-[#dcfce7] border-emerald-200 text-slate-900 rounded-tr-xs"
-                    : "bg-white border-slate-200 text-slate-900 rounded-tl-xs"
+                    ? "bg-[#e8f1f3] border-[rgba(15,76,92,0.16)] text-[#171715] rounded-tr-xs"
+                    : "bg-white border-[rgba(23,23,21,0.09)] text-[#171715] rounded-tl-xs"
                 }`}
               >
                 <div className="flex items-center justify-between gap-3 mb-1">
-                  <span className="text-[11px] font-semibold text-[#0f4c5c]">
+                  <span className="text-[11px] font-medium text-[#0f4c5c]">
                     {msg.senderLabel}
                   </span>
-                  <span className="text-[10px] text-slate-500 flex items-center gap-1 tabular-nums">
+                  <span className="text-[11px] text-[#736f67] flex items-center gap-1 font-mono-tabular">
                     {msg.timestamp}
                     {isAssistant && (
-                      <CheckCheck className="w-3 h-3 text-sky-600" />
+                      <CheckCheck className="w-3.5 h-3.5 text-[#0f4c5c]" strokeWidth={1.5} />
                     )}
                   </span>
                 </div>
 
-                {msg.attachment && (
-                  <div
-                    className={`mb-2 rounded-xl p-2.5 border ${
-                      msg.attachment.type === "meter_ocr"
-                        ? "bg-slate-900 text-white border-slate-700"
-                        : "bg-rose-950 text-white border-rose-800"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="text-[11px] font-semibold flex items-center gap-1.5">
-                        <Camera className="w-3.5 h-3.5 opacity-80" />
+                {/* Mechanical Borehole Register Attachment */}
+                {msg.attachment?.type === "meter_ocr" && (
+                  <div className="my-2 rounded-lg bg-[#171715] text-[#f6f5f1] p-3 border border-[rgba(255,255,255,0.08)] space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-mono-tabular text-[#d6d3cd]">
                         {msg.attachment.title}
                       </span>
-                      <span
-                        className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
-                          msg.attachment.type === "meter_ocr"
-                            ? "bg-emerald-500/20 text-emerald-300"
-                            : "bg-rose-500/25 text-rose-200"
-                        }`}
-                      >
+                      <span className="inline-flex items-center gap-1 text-[#4cc38a] font-mono-tabular">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#4cc38a]" />
                         {msg.attachment.badge}
                       </span>
                     </div>
-                    <p className="text-xs font-mono text-slate-200">
+
+                    <div className="flex items-center gap-1 font-mono-tabular">
+                      {odometerDigits.map((digit, idx) => (
+                        <span
+                          key={idx}
+                          className="w-6 h-7 rounded-sm bg-[#262522] border border-white/10 flex items-center justify-center text-sm font-medium text-white"
+                        >
+                          {digit}
+                        </span>
+                      ))}
+                      <span className="text-[#a8a49c] px-0.5">.</span>
+                      <span className="w-6 h-7 rounded-sm bg-[#0f4c5c] border border-white/15 flex items-center justify-center text-sm font-medium text-white">
+                        4
+                      </span>
+                      <span className="text-xs text-[#a8a49c] ml-1.5">m³</span>
+                    </div>
+
+                    <p className="text-[11px] font-mono-tabular text-[#a8a49c]">
+                      {msg.attachment.subtitle}
+                    </p>
+                  </div>
+                )}
+
+                {/* Hydraulic Valve Fault Ticket Attachment */}
+                {msg.attachment?.type === "broken_valve" && (
+                  <div className="my-2 rounded-lg bg-[#fef2f2] border border-[rgba(185,28,28,0.22)] p-3 text-[#7f1d1d] space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-medium flex items-center gap-1.5">
+                        <span className="w-2 h-2 bg-[#b91c1c] rounded-xs" />
+                        {msg.attachment.title}
+                      </span>
+                      <span className="font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-sm bg-[#fee2e2] text-[#991b1b]">
+                        {msg.attachment.badge}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#991b1b]">
                       {msg.attachment.subtitle}
                     </p>
                   </div>
@@ -387,30 +467,30 @@ export default function WhatsAppPanel({
 
                 <p
                   dir={msg.dir}
-                  className="text-xs leading-relaxed whitespace-pre-line"
+                  className="text-xs leading-relaxed whitespace-pre-line text-[#171715]"
                 >
                   {msg.text}
                 </p>
 
                 {msg.spareMatch && (
-                  <div className="mt-2.5 rounded-xl bg-white border border-amber-200 p-2.5 text-slate-800 space-y-1">
+                  <div className="mt-2.5 rounded-lg bg-white border border-[rgba(154,91,19,0.24)] p-3 text-[#171715] space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-amber-800 flex items-center gap-1">
-                        <Wrench className="w-3.5 h-3.5" />
-                        Liwa Spare-Part Match (&lt; 60 min)
+                      <span className="text-xs font-medium text-[#9a5b13] flex items-center gap-1.5">
+                        <Wrench className="w-3.5 h-3.5" strokeWidth={1.5} />
+                        Liwa spare-part match (&lt; 60 min)
                       </span>
-                      <span className="text-[10px] font-semibold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full">
+                      <span className="text-[11px] font-mono-tabular bg-[#fef3c7] text-[#92400e] px-2 py-0.5 rounded-sm">
                         ETA {msg.spareMatch.etaMinutes} min
                       </span>
                     </div>
                     <p className="text-xs font-medium">
                       {msg.spareMatch.supplierName} ({msg.spareMatch.distanceLabel})
                     </p>
-                    <p className="text-[11px] text-slate-600">
+                    <p className="text-[11px] text-[#52504a] tabular-nums">
                       {msg.spareMatch.partName} · AED {msg.spareMatch.priceAed}
                     </p>
-                    <p className="text-[11px] text-[#0f4c5c] flex items-center gap-1 pt-0.5">
-                      <MapPin className="w-3 h-3 shrink-0" />
+                    <p className="text-[11px] text-[#0f4c5c] flex items-center gap-1.5 pt-0.5">
+                      <MapPin className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
                       {msg.spareMatch.neighborBackup}
                     </p>
                   </div>
@@ -424,21 +504,21 @@ export default function WhatsAppPanel({
       {/* Interactive Message Composer */}
       <form
         onSubmit={handleSendCustomMessage}
-        className="p-3 bg-white border-t border-slate-200 flex items-center gap-2"
+        className="p-3 bg-white border-t border-[rgba(23,23,21,0.09)] flex items-center gap-2"
       >
         <input
           type="text"
           value={composerText}
           onChange={(e) => setComposerText(e.target.value)}
-          placeholder='Test worker reply (e.g., "runtime", "meter", "SOS leak")'
-          className="flex-1 text-xs rounded-xl border border-slate-200 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#0f4c5c]/30 focus:border-[#0f4c5c]"
+          placeholder='Reply ("runtime", "meter", "SOS leak")'
+          className="flex-1 min-h-[38px] text-xs rounded-lg border border-[rgba(23,23,21,0.14)] bg-[#faf9f6] px-3 py-2 text-[#171715] placeholder:text-[#736f67] focus:outline-none focus:border-[#0f4c5c]"
         />
         <button
           type="submit"
           disabled={busyAction !== null || composerText.trim().length === 0}
-          className="px-3 py-2 rounded-xl bg-[#0f4c5c] hover:bg-[#0a3642] disabled:opacity-40 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          className="min-h-[38px] px-3.5 py-2 rounded-lg bg-[#0f4c5c] hover:bg-[#0a3844] disabled:opacity-40 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
         >
-          <Send className="w-3.5 h-3.5" />
+          <Send className="w-3.5 h-3.5" strokeWidth={1.5} />
           Send
         </button>
       </form>

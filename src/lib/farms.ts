@@ -188,12 +188,12 @@ export function getInitialChatMessages(farm: FarmProfile): ChatMessage[] {
       dir: farm.language === "ar" ? "rtl" : farm.language === "ur" ? "rtl" : "ltr",
       text:
         farm.language === "ur"
-          ? `السلام علیکم ${farm.workerName} 🌴\n${farm.name}\nآج والو چلائیں: 55 منٹ (94 لیٹر/درخت)۔ بند کرنے پر 1 لکھیں۔`
+          ? `السلام علیکم ${farm.workerName} — ${farm.name}\nآج والو چلائیں: 55 منٹ (94 لیٹر/درخت)۔ بند کرنے پر 1 لکھیں۔`
           : farm.language === "hi"
-            ? `नमस्ते ${farm.workerName} 🌴\n${farm.name}\nआज वाल्व चलाएं: 55 मिनट (94 L/पेड़)। बंद होने पर 1 भेजें।`
+            ? `नमस्ते ${farm.workerName} — ${farm.name}\nआज वाल्व चलाएं: 55 मिनट (94 L/पेड़)। बंद होने पर 1 भेजें।`
             : farm.language === "ar"
-              ? `السلام عليكم ${farm.workerName} 🌴\n${farm.name}\nتشغيل المحبس اليوم: 55 دقيقة (94 لتر/نخلة). أرسل 1 عند الإغلاق.`
-              : `Good morning ${farm.workerName} 🌴\n${farm.name}\nRun main valve today: 55 mins (94 L/palm). Reply 1 when closed.`,
+              ? `السلام عليكم ${farm.workerName} — ${farm.name}\nتشغيل المحبس اليوم: 55 دقيقة (94 لتر/نخلة). أرسل 1 عند الإغلاق.`
+              : `06:00 Schedule for ${farm.workerName} — ${farm.name}\nRun main valve today: 55 min (94 L/palm). Reply 1 when closed.`,
     },
     {
       id: `init-2-${farm.id}`,
@@ -201,7 +201,7 @@ export function getInitialChatMessages(farm: FarmProfile): ChatMessage[] {
       senderLabel: farm.workerName,
       timestamp: "06:58",
       dir: "ltr",
-      text: "1 ✅ Valve Zone A+B closed on time.",
+      text: "1 — Valve Zone A+B closed on schedule.",
     },
   ];
 }

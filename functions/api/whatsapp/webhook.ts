@@ -182,12 +182,12 @@ export async function onRequestPost(context: PagesContext) {
   let dir: "rtl" | "ltr" = "ltr";
 
   if (intent === "sos") {
-    replyText = `🚨 *SOS Alert Logged — Broken Valve*\n📍 ${farmName}\n\n🔧 Nearest Spare Match (< 60 min):\n• ${LIWA_SPARE_MATCH.supplierName} (${LIWA_SPARE_MATCH.distanceLabel} · ETA ${LIWA_SPARE_MATCH.etaMinutes} min)\n• Part: ${LIWA_SPARE_MATCH.partName} (AED ${LIWA_SPARE_MATCH.priceAed})\n• Neighbor Backup: ${LIWA_SPARE_MATCH.neighborBackup}\n\nOwner dashboard notified. Shut Zone B sub-valve until repair.`;
+    replyText = `*SOS alert logged — broken valve*\nFarm: ${farmName}\n\nNearest spare match (< 60 min):\n• ${LIWA_SPARE_MATCH.supplierName} (${LIWA_SPARE_MATCH.distanceLabel} · ETA ${LIWA_SPARE_MATCH.etaMinutes} min)\n• Part: ${LIWA_SPARE_MATCH.partName} (AED ${LIWA_SPARE_MATCH.priceAed})\n• Neighbor backup: ${LIWA_SPARE_MATCH.neighborBackup}\n\nOwner dashboard notified. Shut Zone B sub-valve until repair.`;
     dir = "ltr";
   } else if (intent === "ocr") {
     const dailyTotal = calculation.totalDailyLitres;
     const savedToday = Math.max(0, calculation.baselineDailyLitres - dailyTotal);
-    replyText = `✅ *Friday Meter Photo OCR Verified*\n📟 Borehole Meter Reading: 04,892.4 m³ (99.1% confidence)\n💧 Extracted Daily Flow: ${dailyTotal.toLocaleString()} L (${calculation.grossLitresPerTree} L/palm)\n🌿 Verified Water Saved Today: +${savedToday.toLocaleString()} L vs 300 L baseline.\n\nOwner 30-Day Water Ledger updated.`;
+    replyText = `*Friday meter OCR verified*\nBorehole register: 04,892.4 m³ (99.1% confidence)\nExtracted daily flow: ${dailyTotal.toLocaleString()} L (${calculation.grossLitresPerTree} L/palm)\nVerified saved today: +${savedToday.toLocaleString()} L vs 300 L baseline.\n\nOwner 30-day ledger updated.`;
     dir = "ltr";
   } else {
     const formatted = formatDailyPushMessage({

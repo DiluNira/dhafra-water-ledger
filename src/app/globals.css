@@ -1,21 +1,124 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f7f9f9;
-  --foreground: #111827;
-  --oasis-teal: #0f4c5c;
-  --oasis-teal-dark: #0a3642;
-  --oasis-mint: #0d9488;
+  --ground: #f6f5f1;
+  --surface: #ffffff;
+  --surface-raised: #efede7;
+  --surface-subtle: #faf9f6;
+  --hairline: rgba(23, 23, 21, 0.09);
+  --hairline-strong: rgba(23, 23, 21, 0.16);
+  --ink-primary: #171715;
+  --ink-secondary: #52504a;
+  --ink-muted: #736f67;
+  --accent: #0f4c5c;
+  --accent-hover: #0a3844;
+  --accent-tint: #e8f1f3;
+  --status-ok: #157347;
+  --status-warn: #9a5b13;
+  --status-fail: #b91c1c;
+  --ease-cinema: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--ground);
+  color: var(--ink-primary);
   font-family:
-    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    "Noto Sans Arabic", "Noto Nastaliq Urdu", sans-serif;
+    "SF Pro Text", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, "Noto Sans Arabic", "Noto Nastaliq Urdu", sans-serif;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-tabular {
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@keyframes cinemaStageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cinemaMsgEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cinemaSweep {
+  from {
+    transform: scaleX(0);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes cinemaStrokeDraw {
+  from {
+    stroke-dashoffset: 160;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.cinema-stage-enter {
+  animation: cinemaStageEnter 380ms var(--ease-cinema) both;
+  animation-delay: calc(var(--stagger-idx, 0) * 55ms);
+}
+
+.cinema-msg-enter {
+  animation: cinemaMsgEnter 220ms var(--ease-cinema) both;
+}
+
+.cinema-sweep {
+  transform-origin: left center;
+  animation: cinemaSweep 240ms var(--ease-cinema) both;
+}
+
+.cinema-stroke-draw {
+  stroke-dasharray: 160;
+  animation: cinemaStrokeDraw 700ms var(--ease-cinema) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cinema-stage-enter,
+  .cinema-msg-enter,
+  .cinema-sweep,
+  .cinema-stroke-draw {
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+    stroke-dashoffset: 0 !important;
+  }
+
+  * {
+    scroll-behavior: auto !important;
+  }
 }
