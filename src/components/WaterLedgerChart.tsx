@@ -117,7 +117,7 @@ export default function WaterLedgerChart({
       <div className="flex flex-wrap items-center gap-5 text-xs text-[#52504a] mb-3">
         <span className="inline-flex items-center gap-2">
           <span className="w-2.5 h-2.5 rounded-xs bg-[#0f4c5c]" />
-          Verified pumped
+          Simulated pumped
         </span>
         <span className="inline-flex items-center gap-2">
           <span className="w-2.5 h-2.5 rounded-xs bg-[#d6d3cd]" />
@@ -193,7 +193,7 @@ export default function WaterLedgerChart({
               />
               <Bar
                 dataKey="actual"
-                name="Verified pumped"
+                name="Simulated pumped"
                 fill="#0f4c5c"
                 radius={[2, 2, 0, 0]}
                 barSize={7}

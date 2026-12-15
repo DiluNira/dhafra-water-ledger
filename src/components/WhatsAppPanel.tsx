@@ -158,7 +158,7 @@ export default function WhatsAppPanel({
             type: "meter_ocr",
             title: `Borehole meter ${meterId}`,
             subtitle: `04,892.4 m³ · Flow: ${pumped.toLocaleString()} L`,
-            badge: "OCR 99.1% verified",
+            badge: "OCR simulated",
           },
         },
         {

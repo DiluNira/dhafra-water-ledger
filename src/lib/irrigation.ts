@@ -78,7 +78,7 @@ export const SALINITY_TIERS: Record<SalinityTier, SalinityConfig> = {
     leachingFraction: 0.4,
     leachingPct: 40,
     flushCadence: "Every 4 days",
-    nextFlushDate: "Fri, Dec 12",
+    nextFlushDate: "Fri, Dec 18",
   },
 };
 

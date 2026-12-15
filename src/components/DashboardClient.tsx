@@ -375,7 +375,7 @@ export default function DashboardClient({
 
             <div className="inline-flex items-center gap-2 min-h-[38px] px-3 py-1.5 rounded-lg bg-[#faf9f6] border border-[rgba(23,23,21,0.09)] text-xs font-medium text-[#171715] shrink-0">
               <span className="w-2 h-2 rounded-full bg-[#157347]" />
-              WhatsApp Business API: Connected
+              WhatsApp: demo mode (simulator)
             </div>
           </div>
         </div>
@@ -492,7 +492,7 @@ export default function DashboardClient({
               <div className="p-6 flex flex-col justify-between gap-4">
                 <div>
                   <p className="text-xs font-medium text-[#52504a]">
-                    30-day verified saved
+                    30-day simulated savings
                   </p>
                   <div className="text-[26px] leading-tight font-medium text-[#171715] mt-2 tabular-nums">
                     <AnimatedNumber value={totalVerifiedSaved30d} />{" "}

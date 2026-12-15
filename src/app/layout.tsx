@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Dhafra Water Ledger — سجل مياه الظفرة",
   description:
-    "Zero-hardware WhatsApp Business irrigation & salinity assistant + Farm Owner Dashboard for Al Dhafra's 7,513 date palm farms.",
+    "Zero-hardware WhatsApp Business irrigation & salinity assistant + Farm Owner Dashboard for Al Dhafra's date palm farms.",
 };
 
 export default function RootLayout({

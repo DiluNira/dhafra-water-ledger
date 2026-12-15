@@ -144,7 +144,7 @@ export async function onRequestPost(context: PagesContext) {
   }
 
   const metaMessage = body.entry?.[0]?.changes?.[0]?.value?.messages?.[0];
-  const from = metaMessage?.from || body.from || "+971504821930";
+  const from = metaMessage?.from || body.from || "+971500000000";
   const msgType = metaMessage?.type || body.type || "text";
   const incomingText =
     metaMessage?.text?.body || body.text || "6:00 AM runtime request";
@@ -187,7 +187,7 @@ export async function onRequestPost(context: PagesContext) {
   } else if (intent === "ocr") {
     const dailyTotal = calculation.totalDailyLitres;
     const savedToday = Math.max(0, calculation.baselineDailyLitres - dailyTotal);
-    replyText = `*Friday meter OCR verified*\nBorehole register: 04,892.4 m³ (99.1% confidence)\nExtracted daily flow: ${dailyTotal.toLocaleString()} L (${calculation.grossLitresPerTree} L/palm)\nVerified saved today: +${savedToday.toLocaleString()} L vs 300 L baseline.\n\nOwner 30-day ledger updated.`;
+    replyText = `*Friday meter OCR (simulated)*\nBorehole register: 04,892.4 m³ (simulated reading)\nExtracted daily flow: ${dailyTotal.toLocaleString()} L (${calculation.grossLitresPerTree} L/palm)\nSimulated savings today: +${savedToday.toLocaleString()} L vs 300 L baseline.\n\nOwner 30-day ledger updated.`;
     dir = "ltr";
   } else {
     const formatted = formatDailyPushMessage({

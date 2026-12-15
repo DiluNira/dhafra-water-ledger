@@ -233,7 +233,7 @@ export default function CinematicLoader({
 
       {/* Bottom coordinate stamp */}
       <div className="flex items-center justify-between text-xs text-[#736f67] font-mono-tabular">
-        <span>Al Dhafra · 7,513 date palm farms</span>
+        <span>Al Dhafra · date palm farms</span>
         <span>Open-Meteo FAO-56 live telemetry</span>
       </div>
     </div>
