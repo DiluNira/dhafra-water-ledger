@@ -121,10 +121,16 @@ export function calculateIrrigation({
   mode,
   salinity,
 }: IrrigationInput): IrrigationResult {
-  const safePalms = Math.max(1, Math.min(10000, Math.round(palmCount || 313)));
-  const safeEt0 = Math.max(0.5, et0 || 3.5);
-  const modeConfig = IRRIGATION_MODES[mode];
-  const salinityConfig = SALINITY_TIERS[salinity];
+  const safePalms =
+    typeof palmCount === "number" && Number.isFinite(palmCount) && palmCount > 0
+      ? Math.max(1, Math.min(10000, Math.round(palmCount)))
+      : 313;
+  const safeEt0 =
+    typeof et0 === "number" && Number.isFinite(et0) && et0 > 0
+      ? Math.max(0.5, Math.min(25, et0))
+      : 3.5;
+  const modeConfig = IRRIGATION_MODES[mode] ?? IRRIGATION_MODES.drip;
+  const salinityConfig = SALINITY_TIERS[salinity] ?? SALINITY_TIERS.medium;
 
   const netEtcPerTree = safeEt0 * KC_DATE_PALM * EFFECTIVE_CANOPY_M2;
   const rawGross =

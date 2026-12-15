@@ -1,7 +1,5 @@
-import DashboardClient from "@/components/DashboardClient";
-import { fetchLiwaWeather } from "@/lib/weather";
+import OverviewPage from "@/components/OverviewPage";
 
-export default async function HomePage() {
-  const weather = await fetchLiwaWeather();
-  return <DashboardClient initialWeather={weather} />;
+export default function HomePage() {
+  return <OverviewPage />;
 }

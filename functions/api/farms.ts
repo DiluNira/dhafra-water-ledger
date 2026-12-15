@@ -1,0 +1,305 @@
+import {
+  ADMIN_WHATSAPP_DISPLAY,
+  PRELOADED_FARMS,
+} from "../../src/lib/farms";
+import type {
+  IrrigationMode,
+  SalinityTier,
+  WorkerLanguage,
+} from "../../src/lib/irrigation";
+import {
+  DataSource,
+  PagesContext,
+  VALID_DATA_SOURCES,
+  buildCorsHeaders,
+  getDatabaseMode,
+  getSql,
+  parseDataSource,
+  parseJsonBody,
+  sanitizePhone,
+  sanitizeText,
+} from "../_lib/db";
+
+const CORS_HEADERS = buildCorsHeaders("GET, POST, OPTIONS");
+const VALID_MODES = new Set<IrrigationMode>(["drip", "bubbler", "flood"]);
+const VALID_SALINITIES = new Set<SalinityTier>(["low", "medium", "high"]);
+const VALID_LANGUAGES = new Set<WorkerLanguage>(["ur", "hi", "ar", "en"]);
+
+interface FarmApiRecord {
+  id: string;
+  slug: string;
+  name: string;
+  short_name: string;
+  region: string;
+  palm_count: number;
+  mode: IrrigationMode;
+  salinity: SalinityTier;
+  language: WorkerLanguage;
+  worker_name: string;
+  worker_phone: string;
+  meter_id: string;
+  admin_whatsapp: string;
+  data_source: DataSource;
+  created_at: string;
+}
+
+interface CreateFarmBody {
+  name?: string;
+  shortName?: string;
+  short_name?: string;
+  region?: string;
+  location?: string;
+  palmCount?: number;
+  palm_count?: number;
+  mode?: string;
+  salinity?: string;
+  language?: string;
+  workerName?: string;
+  worker_name?: string;
+  workerPhone?: string;
+  worker_phone?: string;
+  meterId?: string;
+  meter_id?: string;
+  adminWhatsApp?: string;
+  admin_whatsapp?: string;
+  dataSource?: string;
+  data_source?: string;
+}
+
+const fallbackFarms: FarmApiRecord[] = PRELOADED_FARMS.map((f) => ({
+  id: f.id,
+  slug: f.id,
+  name: f.name,
+  short_name: f.shortName,
+  region: f.location,
+  palm_count: f.palmCount,
+  mode: f.mode,
+  salinity: f.salinity,
+  language: f.language,
+  worker_name: f.workerName,
+  worker_phone: f.workerPhone,
+  meter_id: f.meterId,
+  admin_whatsapp: f.adminWhatsApp,
+  data_source: "simulated",
+  created_at: "2026-12-01T06:00:00.000Z",
+}));
+
+function slugify(input: string): string {
+  const base = input
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  return base || `farm-${Date.now()}`;
+}
+
+export async function onRequestOptions() {
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
+}
+
+export async function onRequestGet(context: PagesContext) {
+  try {
+    const url = new URL(context.request.url);
+    const dataSourceParam = url.searchParams.get("data_source");
+
+    if (
+      dataSourceParam !== null &&
+      dataSourceParam !== "" &&
+      !VALID_DATA_SOURCES.has(dataSourceParam as DataSource)
+    ) {
+      return Response.json(
+        {
+          ok: false,
+          error: "Invalid data_source filter. Must be real, test, or simulated.",
+        },
+        { status: 400, headers: CORS_HEADERS }
+      );
+    }
+
+    const database = getDatabaseMode(context.env);
+    const sql = getSql(context.env);
+
+    if (sql) {
+      const rows = (dataSourceParam
+        ? await sql`
+            SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
+                   language, worker_name, worker_phone, meter_id, admin_whatsapp,
+                   data_source, created_at
+            FROM farms
+            WHERE data_source = ${dataSourceParam}
+            ORDER BY created_at ASC
+          `
+        : await sql`
+            SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
+                   language, worker_name, worker_phone, meter_id, admin_whatsapp,
+                   data_source, created_at
+            FROM farms
+            ORDER BY created_at ASC
+          `) as FarmApiRecord[];
+
+      return Response.json(
+        { ok: true, database, count: rows.length, farms: rows },
+        { status: 200, headers: CORS_HEADERS }
+      );
+    }
+
+    const filtered = dataSourceParam
+      ? fallbackFarms.filter((f) => f.data_source === dataSourceParam)
+      : fallbackFarms;
+
+    return Response.json(
+      { ok: true, database, count: filtered.length, farms: filtered },
+      { status: 200, headers: CORS_HEADERS }
+    );
+  } catch {
+    return Response.json(
+      { ok: false, error: "Failed to load farms." },
+      { status: 500, headers: CORS_HEADERS }
+    );
+  }
+}
+
+export async function onRequestPost(context: PagesContext) {
+  try {
+    const parsed = await parseJsonBody<CreateFarmBody>(context.request);
+    if (!parsed.ok) {
+      return Response.json(
+        { ok: false, error: parsed.error },
+        { status: parsed.status, headers: CORS_HEADERS }
+      );
+    }
+
+    const body = parsed.data;
+    const shortName = sanitizeText(body.shortName ?? body.short_name ?? body.name, 80);
+    const name = sanitizeText(body.name ?? body.shortName ?? body.short_name, 140);
+    const region =
+      sanitizeText(body.region ?? body.location, 100) || "Liwa, Al Dhafra";
+
+    if (!shortName || shortName.length < 2) {
+      return Response.json(
+        { ok: false, error: "Farm name is required (at least 2 characters)." },
+        { status: 400, headers: CORS_HEADERS }
+      );
+    }
+
+    const palmRaw = body.palmCount ?? body.palm_count;
+    if (
+      typeof palmRaw !== "number" ||
+      !Number.isFinite(palmRaw) ||
+      palmRaw < 1 ||
+      palmRaw > 50000
+    ) {
+      return Response.json(
+        { ok: false, error: "palmCount must be a number between 1 and 50000." },
+        { status: 400, headers: CORS_HEADERS }
+      );
+    }
+    const palmCount = Math.round(palmRaw);
+
+    const modeRaw = (body.mode ?? "drip") as IrrigationMode;
+    if (!VALID_MODES.has(modeRaw)) {
+      return Response.json(
+        { ok: false, error: "Invalid irrigation mode (drip, bubbler, or flood)." },
+        { status: 400, headers: CORS_HEADERS }
+      );
+    }
+
+    const salinityRaw = (body.salinity ?? "medium") as SalinityTier;
+    if (!VALID_SALINITIES.has(salinityRaw)) {
+      return Response.json(
+        { ok: false, error: "Invalid salinity tier (low, medium, or high)." },
+        { status: 400, headers: CORS_HEADERS }
+      );
+    }
+
+    const languageRaw = (body.language ?? "ar") as WorkerLanguage;
+    if (!VALID_LANGUAGES.has(languageRaw)) {
+      return Response.json(
+        { ok: false, error: "Invalid worker language (ur, hi, ar, or en)." },
+        { status: 400, headers: CORS_HEADERS }
+      );
+    }
+
+    const dataSource = parseDataSource(
+      body.data_source ?? body.dataSource,
+      "real"
+    );
+    const workerName =
+      sanitizeText(body.workerName ?? body.worker_name, 80) || "Farm Worker";
+    const workerPhone = sanitizePhone(
+      body.workerPhone ?? body.worker_phone,
+      "+971 50 000 0000"
+    );
+    const slugBase = slugify(shortName);
+    const suffix = Math.random().toString(36).slice(2, 6);
+    const slug = `${slugBase}-${suffix}`;
+    const id = slug;
+    const meterId =
+      sanitizeText(body.meterId ?? body.meter_id, 40) ||
+      `MTR-${slugBase.slice(0, 6).toUpperCase()}-${suffix.toUpperCase()}`;
+    const adminWhatsApp = sanitizePhone(
+      body.adminWhatsApp ?? body.admin_whatsapp,
+      ADMIN_WHATSAPP_DISPLAY
+    );
+    const createdAt = new Date().toISOString();
+
+    const record: FarmApiRecord = {
+      id,
+      slug,
+      name: name || shortName,
+      short_name: shortName,
+      region,
+      palm_count: palmCount,
+      mode: modeRaw,
+      salinity: salinityRaw,
+      language: languageRaw,
+      worker_name: workerName,
+      worker_phone: workerPhone,
+      meter_id: meterId,
+      admin_whatsapp: adminWhatsApp,
+      data_source: dataSource,
+      created_at: createdAt,
+    };
+
+    const database = getDatabaseMode(context.env);
+    const sql = getSql(context.env);
+
+    if (sql) {
+      await sql`
+        INSERT INTO farms (
+          id, slug, name, short_name, region, palm_count, mode, salinity,
+          language, worker_name, worker_phone, meter_id, admin_whatsapp,
+          data_source, created_at
+        )
+        VALUES (
+          ${record.id}, ${record.slug}, ${record.name}, ${record.short_name},
+          ${record.region}, ${record.palm_count}, ${record.mode}, ${record.salinity},
+          ${record.language}, ${record.worker_name}, ${record.worker_phone},
+          ${record.meter_id}, ${record.admin_whatsapp}, ${record.data_source},
+          ${record.created_at}
+        )
+      `;
+    }
+
+    return Response.json(
+      { ok: true, database, farm: record },
+      { status: 201, headers: CORS_HEADERS }
+    );
+  } catch {
+    return Response.json(
+      { ok: false, error: "Failed to create farm." },
+      { status: 500, headers: CORS_HEADERS }
+    );
+  }
+}
+
+export async function onRequest(context: PagesContext) {
+  const method = context.request.method.toUpperCase();
+  if (method === "GET") return onRequestGet(context);
+  if (method === "POST") return onRequestPost(context);
+  if (method === "OPTIONS") return onRequestOptions();
+  return Response.json(
+    { ok: false, error: `Method ${method} not allowed` },
+    { status: 405, headers: { ...CORS_HEADERS, Allow: "GET, POST, OPTIONS" } }
+  );
+}
