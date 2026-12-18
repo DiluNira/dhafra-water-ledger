@@ -7,8 +7,8 @@ export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
 
-export async function onRequestPost(context: PagesContext) {
-  const cookie = buildClearSessionCookie(context.request.url);
+export async function onRequestPost(_context: PagesContext) {
+  const cookie = buildClearSessionCookie();
   return Response.json(
     { ok: true, authenticated: false },
     {

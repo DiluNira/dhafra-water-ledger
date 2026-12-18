@@ -10,20 +10,39 @@ export interface WeatherData {
   date: string;
   source: "live" | "fallback";
   locationLabel: string;
+  latitude: number;
+  longitude: number;
   forecast: DailyForecastPoint[];
 }
 
-const OPEN_METEO_URL =
-  "https://api.open-meteo.com/v1/forecast?latitude=23.13&longitude=53.78&daily=et0_fao_evapotranspiration,temperature_2m_max&timezone=Asia%2FDubai";
+export const DEFAULT_LIWA_LAT = 23.1333;
+export const DEFAULT_LIWA_LON = 53.7833;
 
-const FALLBACK_WEATHER = (): WeatherData => {
+function formatLocationLabel(lat: number, lon: number): string {
+  const isDefaultLiwa =
+    Math.abs(lat - DEFAULT_LIWA_LAT) < 0.02 &&
+    Math.abs(lon - DEFAULT_LIWA_LON) < 0.02;
+  const latStr = `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? "N" : "S"}`;
+  const lonStr = `${Math.abs(lon).toFixed(2)}°${lon >= 0 ? "E" : "W"}`;
+  if (isDefaultLiwa) {
+    return `Liwa, Al Dhafra (${latStr}, ${lonStr})`;
+  }
+  return `Al Dhafra / UAE (${latStr}, ${lonStr})`;
+}
+
+const FALLBACK_WEATHER = (
+  lat = DEFAULT_LIWA_LAT,
+  lon = DEFAULT_LIWA_LON
+): WeatherData => {
   const today = new Date().toISOString().slice(0, 10);
   return {
     et0: 3.5,
     tempMax: 27.5,
     date: today,
     source: "fallback",
-    locationLabel: "Liwa, Al Dhafra (23.13°N, 53.78°E)",
+    locationLabel: formatLocationLabel(lat, lon),
+    latitude: lat,
+    longitude: lon,
     forecast: [
       { date: today, et0: 3.5, tempMax: 27.5 },
       { date: "Day +1", et0: 3.6, tempMax: 28.0 },
@@ -46,17 +65,32 @@ interface OpenMeteoResponse {
 
 /**
  * Fetches live daily FAO-56 Reference Evapotranspiration (ET0) and max temperature
- * for Liwa, Al Dhafra from Open-Meteo, falling back gracefully to ET0 = 3.5 mm/day.
+ * from Open-Meteo for the requested coordinates (defaulting to Liwa, Al Dhafra:
+ * 23.1333°N, 53.7833°E), falling back gracefully to ET0 = 3.5 mm/day.
  */
-export async function fetchLiwaWeather(): Promise<WeatherData> {
+export async function fetchLiwaWeather(
+  lat = DEFAULT_LIWA_LAT,
+  lon = DEFAULT_LIWA_LON
+): Promise<WeatherData> {
+  const resolvedLat =
+    typeof lat === "number" && Number.isFinite(lat) ? lat : DEFAULT_LIWA_LAT;
+  const resolvedLon =
+    typeof lon === "number" && Number.isFinite(lon) ? lon : DEFAULT_LIWA_LON;
+
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(
+    String(resolvedLat)
+  )}&longitude=${encodeURIComponent(
+    String(resolvedLon)
+  )}&daily=et0_fao_evapotranspiration,temperature_2m_max&timezone=Asia%2FDubai`;
+
   try {
-    const res = await fetch(OPEN_METEO_URL, {
+    const res = await fetch(url, {
       cache: "no-store",
       signal: AbortSignal.timeout(5000),
     });
 
     if (!res.ok) {
-      return FALLBACK_WEATHER();
+      return FALLBACK_WEATHER(resolvedLat, resolvedLon);
     }
 
     const data = (await res.json()) as OpenMeteoResponse;
@@ -74,7 +108,7 @@ export async function fetchLiwaWeather(): Promise<WeatherData> {
       typeof firstTemp !== "number" ||
       Number.isNaN(firstTemp)
     ) {
-      return FALLBACK_WEATHER();
+      return FALLBACK_WEATHER(resolvedLat, resolvedLon);
     }
 
     const forecast: DailyForecastPoint[] = times.map((date, idx) => ({
@@ -88,10 +122,12 @@ export async function fetchLiwaWeather(): Promise<WeatherData> {
       tempMax: Number(firstTemp.toFixed(1)),
       date: firstDate ?? new Date().toISOString().slice(0, 10),
       source: "live",
-      locationLabel: "Liwa, Al Dhafra (23.13°N, 53.78°E)",
+      locationLabel: formatLocationLabel(resolvedLat, resolvedLon),
+      latitude: resolvedLat,
+      longitude: resolvedLon,
       forecast,
     };
   } catch {
-    return FALLBACK_WEATHER();
+    return FALLBACK_WEATHER(resolvedLat, resolvedLon);
   }
 }

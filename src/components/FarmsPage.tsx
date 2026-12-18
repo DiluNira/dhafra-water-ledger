@@ -2,8 +2,23 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, MapPin, Plus, Trees, X } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  ClipboardList,
+  Info,
+  MapPin,
+  Plus,
+  Trees,
+  X,
+} from "lucide-react";
 import { EmblemChip } from "./EmblemUI";
+import {
+  PageTransition,
+  SlidingTabPill,
+  StaggerItem,
+  StaggerList,
+} from "./MotionPrimitives";
 import { useAppState } from "@/context/AppStateContext";
 import {
   IRRIGATION_MODES,
@@ -13,7 +28,14 @@ import {
 } from "@/lib/irrigation";
 
 export default function FarmsPage() {
-  const { farms, activeFarm, selectFarm, createFarm } = useAppState();
+  const {
+    operationalFarms,
+    testerFarms,
+    activeFarm,
+    isLocalDemoMode,
+    selectFarm,
+    createFarm,
+  } = useAppState();
   const [showAddForm, setShowAddForm] = useState(false);
   const [shortName, setShortName] = useState("");
   const [region, setRegion] = useState("Liwa Oasis, Al Dhafra");
@@ -23,10 +45,12 @@ export default function FarmsPage() {
   const [language, setLanguage] = useState<WorkerLanguage>("ur");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [demoFeedback, setDemoFeedback] = useState<string | null>(null);
 
   async function handleAddFarm(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
+    setDemoFeedback(null);
     const parsedPalms = Number.parseInt(palmCount, 10);
     if (!shortName.trim() || !Number.isFinite(parsedPalms) || parsedPalms < 1) {
       setFormError("Please enter a farm name and valid palm count.");
@@ -46,13 +70,18 @@ export default function FarmsPage() {
       setFormError(result.error || "Could not save farm.");
       return;
     }
+    if (result.localOnly) {
+      setDemoFeedback(
+        "Added in Interactive Demo Mode (Local Only — sign in to save to Neon)."
+      );
+    }
     setShortName("");
     setPalmCount("250");
     setShowAddForm(false);
   }
 
   return (
-    <div className="space-y-6">
+    <PageTransition className="space-y-6">
       {/* Clean Page Header + Back Breadcrumb */}
       <div className="space-y-2">
         <Link
@@ -75,7 +104,8 @@ export default function FarmsPage() {
         </div>
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <p className="text-base text-[var(--ink-secondary)]">
-            Tap a farm below to switch your daily water schedule.
+            Tap an Al Dhafra date palm farm below to switch your daily water
+            schedule.
           </p>
           <button
             type="button"
@@ -100,14 +130,79 @@ export default function FarmsPage() {
         </div>
       </div>
 
+      {/* Segmented Farm Selector Pills with SlidingTabPill */}
+      {operationalFarms.length > 1 && (
+        <div
+          role="tablist"
+          aria-label="Quick farm selector"
+          className="flex flex-wrap gap-1.5 rounded-2xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-1.5"
+        >
+          {operationalFarms.map((farm) => {
+            const isActive = farm.id === activeFarm.id;
+            return (
+              <button
+                key={farm.id}
+                role="tab"
+                type="button"
+                aria-selected={isActive}
+                onClick={() => selectFarm(farm.id)}
+                className={`relative flex-1 min-w-[120px] min-h-[40px] rounded-xl px-3 py-1.5 text-xs sm:text-sm font-semibold transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.97] ${
+                  isActive
+                    ? "text-[#F3F6F4]"
+                    : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                {isActive && (
+                  <SlidingTabPill
+                    layoutId="farms-segmented-pill"
+                    className="bg-[var(--primary)] border border-[var(--gold)] shadow-[inset_0_0_0_1px_rgba(222,194,152,0.28)]"
+                  />
+                )}
+                <span className="relative z-10 truncate">{farm.shortName}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {isLocalDemoMode && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-[#1D6FA5]/30 bg-[#1D6FA5]/8 px-4 py-3 text-sm text-[var(--ink-secondary)]">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1D6FA5] dark:text-[#2E93D6]" />
+          <span>
+            <strong className="font-semibold text-[var(--ink-primary)]">
+              Interactive Demo Mode (Local Only — sign in to save to Neon).
+            </strong>{" "}
+            You can add and switch farms locally right now, or{" "}
+            <Link
+              href="/login"
+              className="font-semibold text-[#1D6FA5] dark:text-[#2E93D6] underline"
+            >
+              sign in
+            </Link>{" "}
+            to persist changes to Neon Postgres.
+          </span>
+        </div>
+      )}
+
+      {demoFeedback && (
+        <div className="rounded-xl border border-[#157347]/35 bg-[#157347]/10 px-4 py-3 text-sm font-medium text-[#157347] dark:text-[#34D399]">
+          {demoFeedback}
+        </div>
+      )}
+
       {showAddForm && (
         <form
           onSubmit={handleAddFarm}
           className="emblem-card p-5 sm:p-6 space-y-4"
         >
-          <h2 className="text-lg font-bold text-[var(--ink-primary)]">
-            Register New Farm
-          </h2>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h2 className="text-lg font-bold text-[var(--ink-primary)]">
+              Register New Date Farm
+            </h2>
+            {isLocalDemoMode && (
+              <EmblemChip variant="water">Local Demo Only</EmblemChip>
+            )}
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label
@@ -227,72 +322,140 @@ export default function FarmsPage() {
             disabled={saving}
             className="dwl-btn dwl-btn-primary dwl-btn-lg w-full !min-h-[52px]"
           >
-            <span>{saving ? "Saving Farm..." : "Save & Select Farm"}</span>
+            <span>
+              {saving
+                ? "Saving Farm..."
+                : isLocalDemoMode
+                  ? "Add Farm (Local Demo)"
+                  : "Save & Select Farm"}
+            </span>
           </button>
         </form>
       )}
 
-      {/* Simple Vertical List of Large Tappable Farm Cards */}
-      <section aria-label="My farms list" className="space-y-4">
-        {farms.map((farm) => {
-          const isActive = farm.id === activeFarm.id;
-          const modeLabel = IRRIGATION_MODES[farm.mode].label;
+      {/* Operational Al Dhafra Date Palm Farms */}
+      <section aria-label="Operational Al Dhafra farms">
+        <StaggerList className="space-y-4">
+          {operationalFarms.map((farm) => {
+            const isActive = farm.id === activeFarm.id;
+            const modeLabel = IRRIGATION_MODES[farm.mode].label;
 
-          return (
-            <div
-              key={farm.id}
-              className={`emblem-card p-5 sm:p-6 space-y-4 transition-all ${
-                isActive
-                  ? "!border-[#C4A47C] dark:!border-[#DEC298] ring-1 ring-[#C4A47C]/40 dark:ring-[#DEC298]/40"
-                  : ""
-              }`}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1 min-w-0">
-                  <h2 className="text-lg sm:text-xl font-bold text-[var(--ink-primary)]">
-                    {farm.shortName}
-                  </h2>
-                  <p className="text-sm sm:text-base text-[var(--ink-secondary)] flex items-center gap-1.5">
-                    <MapPin className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
-                    <span>{farm.location}</span>
-                  </p>
+            return (
+              <StaggerItem key={farm.id}>
+                <div
+                  className={`emblem-card emblem-card-interactive p-5 sm:p-6 space-y-4 ${
+                    isActive
+                      ? "!border-[#C4A47C] dark:!border-[#DEC298] ring-1 ring-[#C4A47C]/40 dark:ring-[#DEC298]/40"
+                      : ""
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <h2 className="text-lg sm:text-xl font-bold text-[var(--ink-primary)]">
+                        {farm.shortName}
+                      </h2>
+                      <p className="text-sm sm:text-base text-[var(--ink-secondary)] flex items-center gap-1.5">
+                        <MapPin className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
+                        <span>{farm.location}</span>
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                      {farm.dataSource === "real" ? (
+                        <EmblemChip variant="emerald">Real Farm</EmblemChip>
+                      ) : (
+                        <EmblemChip variant="water">Simulated</EmblemChip>
+                      )}
+                      {isActive && <EmblemChip variant="gold">Active</EmblemChip>}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-[var(--surface-subtle)] border border-[var(--hairline-subtle)] p-4 space-y-1.5 text-base">
+                    <p className="font-semibold text-[var(--ink-primary)] flex items-center gap-2">
+                      <Trees className="w-4 h-4 text-[#157347] dark:text-[#34D399] shrink-0" />
+                      <span>
+                        {farm.palmCount.toLocaleString()} palms · {modeLabel}
+                      </span>
+                    </p>
+                    <p className="text-sm sm:text-base text-[var(--ink-secondary)] font-mono-tabular">
+                      {farm.workerName} ({farm.workerPhone}) · {farm.meterId}
+                    </p>
+                  </div>
+
+                  {isActive ? (
+                    <Link
+                      href="/"
+                      className="dwl-btn dwl-btn-secondary dwl-btn-lg w-full !min-h-[52px]"
+                    >
+                      <CheckCircle2 className="w-5 h-5 text-[#157347] dark:text-[#34D399] shrink-0" />
+                      <span>Active Farm — View Today&apos;s Schedule</span>
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => selectFarm(farm.id)}
+                      className="dwl-btn dwl-btn-primary dwl-btn-lg w-full !min-h-[52px]"
+                    >
+                      <span>Select Farm</span>
+                    </button>
+                  )}
                 </div>
-                {isActive && <EmblemChip variant="gold">Active</EmblemChip>}
-              </div>
-
-              <div className="rounded-xl bg-[var(--surface-subtle)] border border-[var(--hairline-subtle)] p-4 space-y-1.5 text-base">
-                <p className="font-semibold text-[var(--ink-primary)] flex items-center gap-2">
-                  <Trees className="w-4 h-4 text-[#157347] dark:text-[#34D399] shrink-0" />
-                  <span>
-                    {farm.palmCount.toLocaleString()} palms · {modeLabel}
-                  </span>
-                </p>
-                <p className="text-sm sm:text-base text-[var(--ink-secondary)] font-mono-tabular">
-                  {farm.workerName} ({farm.workerPhone}) · {farm.meterId}
-                </p>
-              </div>
-
-              {isActive ? (
-                <Link
-                  href="/"
-                  className="dwl-btn dwl-btn-secondary dwl-btn-lg w-full !min-h-[52px]"
-                >
-                  <CheckCircle2 className="w-5 h-5 text-[#157347] dark:text-[#34D399] shrink-0" />
-                  <span>Active Farm — View Today&apos;s Schedule</span>
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => selectFarm(farm.id)}
-                  className="dwl-btn dwl-btn-primary dwl-btn-lg w-full !min-h-[52px]"
-                >
-                  <span>Select Farm</span>
-                </button>
-              )}
-            </div>
-          );
-        })}
+              </StaggerItem>
+            );
+          })}
+        </StaggerList>
       </section>
-    </div>
+
+      {/* Separate Usability & UX Test Log (Household Balcony Testers) — NOT routed into date-palm calculator */}
+      {testerFarms.length > 0 && (
+        <section
+          aria-label="Usability and UX test log"
+          className="space-y-3 pt-4 border-t border-[var(--hairline)]"
+        >
+          <div className="flex items-start justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <ClipboardList className="h-5 w-5 text-[#9F7C50] dark:text-[#DEC298]" />
+              <h2 className="text-lg font-bold text-[var(--ink-primary)]">
+                Usability &amp; UX Test Log (Household Balcony Testers)
+              </h2>
+            </div>
+            <EmblemChip variant="gold">Concept / UX Feedback Only</EmblemChip>
+          </div>
+          <p className="text-sm text-[var(--ink-secondary)]">
+            These household balcony testers evaluated WhatsApp message clarity
+            and mobile layout readability. They are{" "}
+            <strong className="font-semibold text-[var(--ink-primary)]">
+              not Al Dhafra date farms
+            </strong>{" "}
+            and are intentionally excluded from the date-palm borehole
+            calculator and default farm selector.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {testerFarms.map((tester) => (
+              <div
+                key={tester.id}
+                className="rounded-2xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-4 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-semibold text-[var(--ink-primary)]">
+                    {tester.shortName}
+                  </p>
+                  <span className="rounded-full bg-[var(--surface)] px-2.5 py-0.5 font-mono-tabular text-xs text-[var(--ink-muted)] border border-[var(--hairline-subtle)]">
+                    {tester.meterId}
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--ink-secondary)]">
+                  {tester.location}
+                </p>
+                <p className="text-xs font-mono-tabular text-[var(--ink-muted)]">
+                  {tester.palmCount} container plants · {tester.workerName} ·
+                  No borehole meter
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </PageTransition>
   );
 }

@@ -10,6 +10,7 @@ import {
   Home,
   MessageSquare,
 } from "lucide-react";
+import { SlidingTabPill } from "./MotionPrimitives";
 import { useAppState } from "@/context/AppStateContext";
 
 interface MobileNavItem {
@@ -50,18 +51,20 @@ export function MobileBottomNav() {
             <Link
               key={href}
               href={href}
-              data-active={active ? "true" : undefined}
-              className={`dwl-btn dwl-btn-ghost relative !min-h-[56px] !flex-col !gap-1 !px-1 !py-1.5 !text-[11px] ${
-                active ? "" : "!border-transparent !bg-transparent"
+              aria-current={active ? "page" : undefined}
+              className={`relative flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[11px] transition-transform duration-150 active:scale-[0.96] ${
+                active
+                  ? "text-[#F3F6F4]"
+                  : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               }`}
             >
               {active && (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-0.5 h-[2.5px] w-7 rounded-full bg-[#C4A47C] dark:bg-[#DEC298]"
+                <SlidingTabPill
+                  layoutId="mobile-nav-pill"
+                  className="bg-[var(--primary)] border border-[var(--gold)] shadow-[inset_0_0_0_1px_rgba(222,194,152,0.28)]"
                 />
               )}
-              <span className="relative">
+              <span className="relative z-10">
                 <Icon
                   className={`h-5 w-5 ${active ? "text-[#DEC298]" : ""}`}
                   strokeWidth={active ? 2.1 : 1.75}
@@ -72,7 +75,9 @@ export function MobileBottomNav() {
                   </span>
                 )}
               </span>
-              <span className="truncate font-medium leading-none">{label}</span>
+              <span className="relative z-10 truncate font-medium leading-none">
+                {label}
+              </span>
             </Link>
           );
         })}

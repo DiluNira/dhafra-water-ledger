@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Building2, Zap } from "lucide-react";
 import AnimatedNumber from "./AnimatedNumber";
+import { EmblemChip } from "./EmblemUI";
 import WaterLedgerChart from "./WaterLedgerChart";
 import { useAppState } from "@/context/AppStateContext";
 import { BASELINE_LITRES_PER_TREE } from "@/lib/irrigation";
@@ -11,6 +12,9 @@ export default function LedgerPage() {
   const {
     activeFarm,
     palmCount,
+    pumpKw,
+    energySource,
+    pumpSavings,
     calc,
     ledger14d,
     ledger30d,
@@ -32,7 +36,7 @@ export default function LedgerPage() {
         </Link>
         <div className="flex items-baseline justify-between gap-2 flex-wrap">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--ink-primary)]">
-            Water Savings
+            Water Savings &amp; MRV Ledger
           </h1>
           <span
             dir="rtl"
@@ -42,11 +46,29 @@ export default function LedgerPage() {
           </span>
         </div>
         <p className="text-base text-[var(--ink-secondary)]">
-          {activeFarm.shortName} · {palmCount.toLocaleString()} palms
+          {activeFarm.shortName} · {palmCount.toLocaleString()} palms · FAO-56
+          1/(1−LF) leaching model
         </p>
       </div>
 
-      {/* Only 2 Large, Airy KPI Cards */}
+      {calc.peakSummerDeficitWarning && (
+        <div className="flex items-start gap-3 rounded-2xl border border-[#C2410C]/40 bg-[#C2410C]/10 p-4 text-sm text-[#9A3412] dark:border-[#F97316]/40 dark:bg-[#F97316]/15 dark:text-[#FDBA74]">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <p className="font-semibold">
+              Peak Summer Deficit Warning — {calc.grossLitresPerTree} L/palm
+              exceeds {BASELINE_LITRES_PER_TREE} L baseline
+            </p>
+            <p className="mt-0.5 opacity-90">
+              No artificial 295 L cap is applied. Today&apos;s savings are
+              reported honestly as 0 L while full leaching-adjusted crop water
+              demand is surfaced.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Primary KPI Cards */}
       <section
         aria-label="Water savings summary"
         className="grid grid-cols-1 sm:grid-cols-2 gap-5"
@@ -80,7 +102,49 @@ export default function LedgerPage() {
             </span>
           </p>
           <p className="text-sm sm:text-base text-[var(--ink-secondary)]">
-            Simulated savings today · {calc.savingsPct}% less water used
+            {calc.peakSummerDeficitWarning
+              ? "Peak summer demand exceeds 300 L/palm baseline"
+              : `${calc.savingsPct}% less water · ${calc.dailySavedRuntimeMinutes} min less pump runtime`}
+          </p>
+        </div>
+      </section>
+
+      {/* Dual Economic Value Breakdown */}
+      <section
+        aria-label="Economic buyer model"
+        className="grid grid-cols-1 sm:grid-cols-2 gap-5"
+      >
+        <div className="emblem-card p-5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--ink-primary)]">
+              <Zap className="h-4 w-4 text-[#157347] dark:text-[#34D399]" />
+              <span>Borehole Pump Energy Savings</span>
+            </span>
+            <EmblemChip variant="emerald">Editable Estimate</EmblemChip>
+          </div>
+          <p className="text-2xl font-bold text-[#157347] dark:text-[#34D399] tabular-nums">
+            AED {pumpSavings.monthlySavingsAed.toLocaleString()}/month
+          </p>
+          <p className="text-xs text-[var(--ink-secondary)]">
+            Based on {pumpKw} kW borehole pump ({energySource}) saving{" "}
+            {pumpSavings.monthlySavedHours} hrs/mo (~AED{" "}
+            {pumpSavings.annualSavingsAed.toLocaleString()}/yr). Adjust kW &amp;
+            tariff on the Today view.
+          </p>
+        </div>
+
+        <div className="emblem-card p-5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--ink-primary)]">
+              <Building2 className="h-4 w-4 text-[#1D6FA5] dark:text-[#2E93D6]" />
+              <span>EAD &amp; ADAFSA MRV Export</span>
+            </span>
+            <EmblemChip variant="water">&lt;1% IoT Cost</EmblemChip>
+          </div>
+          <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
+            Structured 30-day FAO-56 schedules + Friday WhatsApp meter-photo
+            audits provide zero-hardware groundwater conservation verification
+            for Abu Dhabi agricultural subsidies and regional aquifer reporting.
           </p>
         </div>
       </section>

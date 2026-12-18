@@ -1,7 +1,5 @@
-import {
-  ADMIN_WHATSAPP_DISPLAY,
-  PRELOADED_FARMS,
-} from "../../src/lib/farms";
+import { requireAuthOrBearer } from "../_lib/auth";
+import { PRELOADED_FARMS } from "../../src/lib/farms";
 import type {
   IrrigationMode,
   SalinityTier,
@@ -12,15 +10,16 @@ import {
   PagesContext,
   VALID_DATA_SOURCES,
   buildCorsHeaders,
+  getAdminWhatsAppConfig,
   getDatabaseMode,
   getSql,
+  maskPhoneNumber,
   parseDataSource,
   parseJsonBody,
   sanitizePhone,
   sanitizeText,
 } from "../_lib/db";
 
-const CORS_HEADERS = buildCorsHeaders("GET, POST, OPTIONS");
 const VALID_MODES = new Set<IrrigationMode>(["drip", "bubbler", "flood"]);
 const VALID_SALINITIES = new Set<SalinityTier>(["low", "medium", "high"]);
 const VALID_LANGUAGES = new Set<WorkerLanguage>(["ur", "hi", "ar", "en"]);
@@ -80,9 +79,17 @@ const fallbackFarms: FarmApiRecord[] = PRELOADED_FARMS.map((f) => ({
   worker_phone: f.workerPhone,
   meter_id: f.meterId,
   admin_whatsapp: f.adminWhatsApp,
-  data_source: "simulated",
+  data_source: f.dataSource,
   created_at: "2026-12-01T06:00:00.000Z",
 }));
+
+function redactFarmPii(farm: FarmApiRecord): FarmApiRecord {
+  return {
+    ...farm,
+    worker_phone: maskPhoneNumber(farm.worker_phone),
+    admin_whatsapp: maskPhoneNumber(farm.admin_whatsapp),
+  };
+}
 
 function slugify(input: string): string {
   const base = input
@@ -93,11 +100,15 @@ function slugify(input: string): string {
   return base || `farm-${Date.now()}`;
 }
 
-export async function onRequestOptions() {
-  return new Response(null, { status: 204, headers: CORS_HEADERS });
+export async function onRequestOptions(context?: PagesContext) {
+  return new Response(null, {
+    status: 204,
+    headers: buildCorsHeaders("GET, POST, OPTIONS", context?.request),
+  });
 }
 
 export async function onRequestGet(context: PagesContext) {
+  const corsHeaders = buildCorsHeaders("GET, POST, OPTIONS", context.request);
   try {
     const url = new URL(context.request.url);
     const dataSourceParam = url.searchParams.get("data_source");
@@ -110,12 +121,15 @@ export async function onRequestGet(context: PagesContext) {
       return Response.json(
         {
           ok: false,
-          error: "Invalid data_source filter. Must be real, test, or simulated.",
+          error:
+            "Invalid data_source filter. Must be real, test, or simulated.",
         },
-        { status: 400, headers: CORS_HEADERS }
+        { status: 400, headers: corsHeaders }
       );
     }
 
+    const session = await requireAuthOrBearer(context.request, context.env);
+    const isAuthed = session !== null;
     const database = getDatabaseMode(context.env);
     const sql = getSql(context.env);
 
@@ -137,48 +151,76 @@ export async function onRequestGet(context: PagesContext) {
             ORDER BY created_at ASC
           `) as FarmApiRecord[];
 
+      const farms = isAuthed ? rows : rows.map(redactFarmPii);
       return Response.json(
-        { ok: true, database, count: rows.length, farms: rows },
-        { status: 200, headers: CORS_HEADERS }
+        {
+          ok: true,
+          database,
+          authenticated: isAuthed,
+          count: farms.length,
+          farms,
+        },
+        { status: 200, headers: corsHeaders }
       );
     }
 
     const filtered = dataSourceParam
       ? fallbackFarms.filter((f) => f.data_source === dataSourceParam)
       : fallbackFarms;
+    const farms = isAuthed ? filtered : filtered.map(redactFarmPii);
 
     return Response.json(
-      { ok: true, database, count: filtered.length, farms: filtered },
-      { status: 200, headers: CORS_HEADERS }
+      {
+        ok: true,
+        database,
+        authenticated: isAuthed,
+        count: farms.length,
+        farms,
+      },
+      { status: 200, headers: corsHeaders }
     );
   } catch {
     return Response.json(
       { ok: false, error: "Failed to load farms." },
-      { status: 500, headers: CORS_HEADERS }
+      { status: 500, headers: corsHeaders }
     );
   }
 }
 
 export async function onRequestPost(context: PagesContext) {
+  const corsHeaders = buildCorsHeaders("GET, POST, OPTIONS", context.request);
   try {
+    const auth = await requireAuthOrBearer(context.request, context.env);
+    if (!auth) {
+      return Response.json(
+        { ok: false, error: "Authentication required." },
+        { status: 401, headers: corsHeaders }
+      );
+    }
     const parsed = await parseJsonBody<CreateFarmBody>(context.request);
     if (!parsed.ok) {
       return Response.json(
         { ok: false, error: parsed.error },
-        { status: parsed.status, headers: CORS_HEADERS }
+        { status: parsed.status, headers: corsHeaders }
       );
     }
 
     const body = parsed.data;
-    const shortName = sanitizeText(body.shortName ?? body.short_name ?? body.name, 80);
-    const name = sanitizeText(body.name ?? body.shortName ?? body.short_name, 140);
+    const shortName = sanitizeText(
+      body.shortName ?? body.short_name ?? body.name,
+      80
+    );
+    const name = sanitizeText(
+      body.name ?? body.shortName ?? body.short_name,
+      140
+    );
     const region =
       sanitizeText(body.region ?? body.location, 100) || "Liwa, Al Dhafra";
 
     if (!shortName || shortName.length < 2) {
       return Response.json(
         { ok: false, error: "Farm name is required (at least 2 characters)." },
-        { status: 400, headers: CORS_HEADERS }
+        { status: 400, headers: corsHeaders }
       );
     }
 
@@ -191,7 +233,7 @@ export async function onRequestPost(context: PagesContext) {
     ) {
       return Response.json(
         { ok: false, error: "palmCount must be a number between 1 and 50000." },
-        { status: 400, headers: CORS_HEADERS }
+        { status: 400, headers: corsHeaders }
       );
     }
     const palmCount = Math.round(palmRaw);
@@ -199,8 +241,11 @@ export async function onRequestPost(context: PagesContext) {
     const modeRaw = (body.mode ?? "drip") as IrrigationMode;
     if (!VALID_MODES.has(modeRaw)) {
       return Response.json(
-        { ok: false, error: "Invalid irrigation mode (drip, bubbler, or flood)." },
-        { status: 400, headers: CORS_HEADERS }
+        {
+          ok: false,
+          error: "Invalid irrigation mode (drip, bubbler, or flood).",
+        },
+        { status: 400, headers: corsHeaders }
       );
     }
 
@@ -208,7 +253,7 @@ export async function onRequestPost(context: PagesContext) {
     if (!VALID_SALINITIES.has(salinityRaw)) {
       return Response.json(
         { ok: false, error: "Invalid salinity tier (low, medium, or high)." },
-        { status: 400, headers: CORS_HEADERS }
+        { status: 400, headers: corsHeaders }
       );
     }
 
@@ -216,7 +261,7 @@ export async function onRequestPost(context: PagesContext) {
     if (!VALID_LANGUAGES.has(languageRaw)) {
       return Response.json(
         { ok: false, error: "Invalid worker language (ur, hi, ar, or en)." },
-        { status: 400, headers: CORS_HEADERS }
+        { status: 400, headers: corsHeaders }
       );
     }
 
@@ -237,9 +282,10 @@ export async function onRequestPost(context: PagesContext) {
     const meterId =
       sanitizeText(body.meterId ?? body.meter_id, 40) ||
       `MTR-${slugBase.slice(0, 6).toUpperCase()}-${suffix.toUpperCase()}`;
+    const adminWa = getAdminWhatsAppConfig(context.env);
     const adminWhatsApp = sanitizePhone(
       body.adminWhatsApp ?? body.admin_whatsapp,
-      ADMIN_WHATSAPP_DISPLAY
+      adminWa.display
     );
     const createdAt = new Date().toISOString();
 
@@ -283,12 +329,12 @@ export async function onRequestPost(context: PagesContext) {
 
     return Response.json(
       { ok: true, database, farm: record },
-      { status: 201, headers: CORS_HEADERS }
+      { status: 201, headers: corsHeaders }
     );
   } catch {
     return Response.json(
       { ok: false, error: "Failed to create farm." },
-      { status: 500, headers: CORS_HEADERS }
+      { status: 500, headers: corsHeaders }
     );
   }
 }
@@ -297,9 +343,14 @@ export async function onRequest(context: PagesContext) {
   const method = context.request.method.toUpperCase();
   if (method === "GET") return onRequestGet(context);
   if (method === "POST") return onRequestPost(context);
-  if (method === "OPTIONS") return onRequestOptions();
+  if (method === "OPTIONS") return onRequestOptions(context);
   return Response.json(
     { ok: false, error: `Method ${method} not allowed` },
-    { status: 405, headers: { ...CORS_HEADERS, Allow: "GET, POST, OPTIONS" } }
+    {
+      status: 405,
+      headers: buildCorsHeaders("GET, POST, OPTIONS", context.request, {
+        Allow: "GET, POST, OPTIONS",
+      }),
+    }
   );
 }

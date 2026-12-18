@@ -3,69 +3,58 @@
 **Team 404: Footprint Not Found** · **Tatweer Hackathon Edition 2 (Al Dhafra, UAE — Track 1: Environment)**
 
 - **Live Deployment (Cloudflare Pages):** https://dhafra-water-ledger.pages.dev
-- **WhatsApp Webhook Endpoint (simulator; no live WhatsApp number connected yet):** https://dhafra-water-ledger.pages.dev/api/whatsapp/webhook
+- **WhatsApp Webhook Endpoint:** https://dhafra-water-ledger.pages.dev/api/whatsapp/webhook
 
-A zero-hardware **WhatsApp Business Assistant + Farm Owner Dashboard** built for Al Dhafra's date palm farms. Farm workers receive daily **6:00 AM irrigation valve runtimes** in **Urdu, Hindi, Arabic, or English** via WhatsApp, submit Friday borehole water-meter photos for OCR verification, and report broken valves with instant Liwa spare-part matching—all synced live to the Farm Owner Dashboard. In this demo the WhatsApp flow, the OCR and the spare-part matching are simulated (see below).
+A zero-hardware **WhatsApp Business Assistant + Farm Owner Dashboard** built for Al Dhafra's date palm farms. Farm workers receive daily **6:00 AM irrigation valve runtimes** in **Urdu, Hindi, Arabic, or English** via WhatsApp, submit Friday borehole water-meter photos for weekly verification, and report broken valves with instant Liwa/Al Dhafra spare-part matching—synced to a live Neon Postgres-backed Farm Owner Dashboard.
 
----
+## What Is Real vs. Simulated
 
-## What is real and what is simulated
+- **Real:** Live daily FAO-56 Reference Evapotranspiration ($ET_0$) and max temperature from Open-Meteo (with coordinate forwarding via `lat`/`lon`, defaulting to Liwa `23.1333°N, 53.7833°E`), the FAO-56 + Ayers & Westcot `1 / (1 - LF)` agronomy engine, Neon Serverless Postgres persistence (`neon_live` mode with PBKDF2-SHA256 + HMAC-SHA256 session auth), and Meta Cloud API webhook verification (`X-Hub-Signature-256`).
+- **Simulated (Demo Catalog / Preview):** Preloaded Al Dhafra demo farms (`Al Mazrouei Date Farm`, `Al Mansoori Oasis Farm`), simulated Friday meter OCR extraction, the 3-supplier Al Dhafra agricultural hardware demo catalog, and unauthenticated **Interactive Demo Mode** (local-only sandbox for judges so they can test UI actions without mutating live Neon rows). Household balcony usability testers are separated into a dedicated **Usability & UX Test Log** on `/farms` and excluded from the date-palm borehole calculator and default farm selector.
 
-**Real:** the live daily reference evapotranspiration (ET0) for Liwa from the Open-Meteo API, and the FAO-56 calculation that turns it into minutes and litres per palm (crop water need, salinity leaching factor, irrigation-type efficiency).
+## Dual Economic Buyer Model
 
-**Simulated (demo data):** the farms, workers, phone numbers, meter readings, the 30-day savings figures, the meter-photo OCR result, and the broken-valve alert with spare-part match. The WhatsApp flow in the demo runs through a built-in simulator; no WhatsApp number is connected yet and no real farm data is used.
+Private Abu Dhabi farm boreholes have **no volumetric water tariff**, so Dhafra Water Ledger is built around two concrete value drivers:
 
----
+1. **Farmer Direct ROI — Borehole Pump Energy Savings (AED/month):** Reducing excess daily valve runtime cuts borehole pump electricity or diesel consumption immediately. The dashboard computes editable monthly and annual AED savings from saved daily pump hours (defaulting to a `15 kW` borehole pump at the UAE agricultural tariff of `AED 0.075/kWh` or diesel equivalent `AED 2.90/L`, clearly labeled as an editable estimate).
+2. **Institutional / B2G Buyer Model (EAD & ADAFSA):** Dhafra Water Ledger operates as a **zero-hardware MRV (Measurement, Reporting, and Verification) layer** for **EAD (Environment Agency – Abu Dhabi)** and **ADAFSA**, enabling groundwater conservation incentives, agricultural subsidy compliance, and regional Liwa aquifer reporting at **<1% the cost of IoT telemetry**.
 
-## The Al Dhafra Challenge
+## FAO-56 Agronomy & Salinity Physics (`src/lib/irrigation.ts`)
 
-- **Scale:** Date palm farms across Al Dhafra (Liwa, Mezaira'a, Arada, Madinat Zayed).
-- **Over-Irrigation:** Traditional fixed-timer and flood schedules frequently pump **~300 L/palm/day**, whereas FAO-56 winter/moderate-ET0 date palm demand ranges between **60–180 L/palm/day** depending on irrigation efficiency and salinity leaching.
-- **Salinity Stress:** About **60% of Al Dhafra surface soil samples** are very saline (groundwater salinity of **20–40+ dS/m** is common), requiring disciplined salt-leaching flushes rather than blind daily over-pumping.
-- **Hardware Barrier:** Deploying IoT soil probes and telemetry controllers across thousands of remote farms is slow and capital-intensive. Workers already use **WhatsApp** every morning.
+- **Crop Evapotranspiration:** $ET_c = ET_0 \times K_c \times A_{\text{canopy}}$, with selectable seasonality (`winter`: $K_c = 0.85$; `summer` fruiting: $K_c = 1.00$) and $A_{\text{canopy}} = 14\text{ m}^2$.
+- **Ayers & Westcot Leaching Requirement:**
+  $$\text{Gross}_{\text{L/palm}} = \frac{ET_c / (1 - \text{LF})}{\eta_{\text{mode}}}$$
+  where $\text{LF} \in \{0.15, 0.30, 0.40\}$ (giving a `1.667×` multiplier at 40% LF, not `1.40×`) and $\eta_{\text{mode}} \in \{0.85\text{ Drip}, 0.75\text{ Bubbler}, 0.60\text{ Flood}\}$.
+- **No Artificial 295 L Cap:** Peak summer $ET_0$ (10–12 mm/day) is allowed to exceed the `300 L/palm` baseline honestly, triggering a **Peak Summer Deficit Warning** banner (`peakSummerDeficitWarning: true`) instead of faking positive savings.
+- **Configurable Hardware & Dynamic Flushes:** Farmers can calibrate `emitterFlowLphPerTree` (L/hr per palm) to match real drip/bubbler hardware, and salt-leaching `nextFlushDate` values are computed dynamically from `new Date() + flushCadenceDays`.
 
----
+## Persistence & Security Architecture
 
-## Architecture & Tech Stack
+- **Neon Serverless Postgres (`neon_live`) + `demo_fallback`:**
+  - When `DATABASE_URL` is configured, Cloudflare Pages Functions connect over HTTPS via `@neondatabase/serverless` to 5 operational tables (`users`, `farms`, `meter_readings`, `valve_sos_alerts`, `whatsapp_messages`) with `data_source` (`real` | `test` | `simulated`) separation.
+  - When `DATABASE_URL` is unset (local preview/offline), endpoints gracefully fall back to `demo_fallback` mode.
+- **Fail-Closed Auth Secrets (`functions/_lib/auth.ts`):** Whenever `DATABASE_URL` is configured, `AUTH_SECRET` must be set and at least 32 characters long; missing or short secrets fail closed with HTTP `500` instead of signing cookies with a fallback string. All write endpoints (`POST /api/farms`, `POST /api/meter-readings`, `POST /api/sos`, `PATCH /api/sos`, `POST /api/admin/init-db`) require an authenticated session cookie or valid `AUTH_SECRET` Bearer token.
+- **Webhook Hardening & PII Protection (`functions/api/whatsapp/webhook.ts`, `functions/api/farms.ts`):**
+  - Production WhatsApp setups require `WHATSAPP_VERIFY_TOKEN` explicitly (no hardcoded verify-token fallback).
+  - Whenever `WHATSAPP_APP_SECRET` is configured, `POST /api/whatsapp/webhook` verifies Meta's `X-Hub-Signature-256` HMAC-SHA256 header using Web Crypto (`401` on invalid/missing signature).
+  - Unauthenticated simulator payloads are marked `demoOnly: true` and never mutate live `real` DB rows.
+  - Unauthenticated `GET /api/farms` and `GET /api/whatsapp/webhook?mode=logs` responses mask worker/admin phone numbers; authenticated sessions receive full details.
+- **Strict CORS & CSRF (`functions/_lib/db.ts`, `functions/_middleware.ts`):** Strict allowlist (`https://dhafra-water-ledger.pages.dev`, `http://localhost:3000`, `http://127.0.0.1:3000`, `Vary: Origin`) and strict origin validation that rejects arbitrary `*.pages.dev` subdomains.
+- **Honest Architecture Note (Cloudflare Worker Isolate Memory):** The in-memory sliding-window rate limiter in `functions/_middleware.ts` and the recent-events log buffer in `functions/api/whatsapp/webhook.ts` live in per-isolate Worker memory and are therefore **best-effort per isolate**. At production scale, persistent webhook logs and globally synchronized rate-limit counters move to Neon Postgres, Cloudflare KV / Durable Objects, or Cloudflare WAF Rate Limiting Rules.
 
-- **Framework & Hosting:** Next.js (App Router static export, TypeScript) + Tailwind CSS + Lucide React + Recharts deployed on **Cloudflare Pages** (`*.pages.dev`) with **Cloudflare Pages Functions** (`functions/api/`).
-- **Live Evapotranspiration Weather (`functions/api/weather.ts`):** Fetches real-time daily FAO-56 Reference Evapotranspiration (`et0_fao_evapotranspiration`) and max temperature for Liwa (`23.13°N, 53.78°E`) via the keyless [Open-Meteo API](https://open-meteo.com/), with an automatic offline fallback (`ET0 = 3.5 mm/day`).
-- **FAO-56 Date Palm & Leaching Engine (`src/lib/irrigation.ts`):**
-  - Calculates crop water requirement ($ET_c = ET_0 \times K_c \times A_{canopy}$)
-  - Adjusts for groundwater salinity leaching fraction (`+15%` Low, `+30%` Medium, `+40%` High)
-  - Scales by delivery mode efficiency (`Drip 85%`, `Bubbler 75%`, `Flood Basin 60%`)
-  - Outputs exact **valve runtime minutes** and litres/palm savings vs. the 300 L baseline.
-- **WhatsApp Business Cloud API Webhook (`functions/api/whatsapp/webhook.ts`):**
-  - `GET /api/whatsapp/webhook`: Official Meta webhook verification (`hub.mode=subscribe`, `hub.verify_token`, `hub.challenge`) + `?mode=logs` inspection endpoint.
-  - `POST /api/whatsapp/webhook`: Parses both official Meta Cloud API payloads and interactive dashboard simulator payloads, classifies intent (`runtime`, `ocr`, `sos`), computes live FAO-56 schedule, and optionally dispatches replies via Meta Graph API (`v21.0`).
-- **Zero-DB Hackathon Persistence:** Pre-loaded simulated demo farms (`Al Mazrouei Date Farm`, `Al Mansoori Oasis Farm`, `Al Dhaheri Heritage Grove`) synced to browser `localStorage` so zero external database setup is required.
+## Local Setup & Verification
 
----
-
-## Local Setup & WhatsApp Webhook Testing
-
-1. **Build & deploy to Cloudflare Pages:**
+1. **Install, typecheck, lint, build, and run offline unit/stress tests:**
    ```bash
    npm install
+   npx tsc --noEmit
+   npm run lint
    npm run build
-   npx wrangler pages deploy out --project-name=dhafra-water-ledger --branch=main
+   node tests/backend-stress.test.mjs
    ```
-   Or test the static export + Functions locally with `npx wrangler pages dev out`.
-
-2. **Environment variables (`.env.example` / Cloudflare Pages Secrets):**
-   ```env
-   WHATSAPP_TOKEN=your_meta_cloud_api_access_token
-   WHATSAPP_PHONE_NUMBER_ID=your_whatsapp_business_phone_number_id
-   WHATSAPP_VERIFY_TOKEN=dhafra_water_verify_2026
-   ```
-
-3. **Verify the Live WhatsApp Webhook (`GET` & `POST`):**
-   ```bash
-   # Meta Webhook Verification
-   curl "https://dhafra-water-ledger.pages.dev/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=dhafra_water_verify_2026&hub.challenge=123456"
-
-   # Simulate incoming Urdu worker runtime query
-   curl -X POST https://dhafra-water-ledger.pages.dev/api/whatsapp/webhook \
-     -H "Content-Type: application/json" \
-     -d '{"from":"+971500000000","text":"runtime","language":"ur","palmCount":313,"mode":"drip","salinity":"high"}'
-   ```
+2. **Environment variables (see `.env.example`):**
+   - `DATABASE_URL` — Neon Postgres connection string (optional for `demo_fallback`)
+   - `AUTH_SECRET` — 32+ char random secret (required when `DATABASE_URL` is set)
+   - `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`
+   - `ADMIN_WHATSAPP_NUMBER`, `NEXT_PUBLIC_ADMIN_WHATSAPP`
+   - `INVITE_CODE` — invite code for public self-registration

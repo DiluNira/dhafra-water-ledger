@@ -1,3 +1,4 @@
+import { requireAuthOrBearer } from "../_lib/auth";
 import {
   PRELOADED_FARMS,
   getInitialOcrRecords,
@@ -60,7 +61,7 @@ function getFallbackReadings(farmId?: string | null): MeterReadingRecord[] {
         pumped_litres: r.dailyFlowLitres,
         saved_litres: r.savedLitres,
         source: r.source,
-        data_source: "simulated",
+        data_source: farm.dataSource,
         recorded_at: "2026-12-11T07:15:00.000Z",
       });
     }
@@ -153,6 +154,13 @@ export async function onRequestGet(context: PagesContext) {
 
 export async function onRequestPost(context: PagesContext) {
   try {
+    const auth = await requireAuthOrBearer(context.request, context.env);
+    if (!auth) {
+      return Response.json(
+        { ok: false, error: "Authentication required." },
+        { status: 401, headers: CORS_HEADERS }
+      );
+    }
     const parsed = await parseJsonBody<CreateMeterReadingBody>(context.request);
     if (!parsed.ok) {
       return Response.json(

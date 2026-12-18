@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS farms (
   worker_name TEXT NOT NULL DEFAULT 'Farm Worker',
   worker_phone TEXT NOT NULL DEFAULT '+971 50 000 0000',
   meter_id TEXT NOT NULL DEFAULT 'METER-01',
-  admin_whatsapp TEXT NOT NULL DEFAULT '+971 56 936 6806',
+  admin_whatsapp TEXT NOT NULL DEFAULT '+971 50 000 0000',
   data_source TEXT NOT NULL DEFAULT 'real' CHECK (data_source IN ('real', 'test', 'simulated')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

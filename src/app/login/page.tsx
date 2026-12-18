@@ -27,7 +27,8 @@ export default function LoginPage() {
   const [authMode, setAuthMode] = useState<AuthMode>("signin");
   const [tab, setTab] = useState<CredentialTab>("phone");
   const [name, setName] = useState("");
-  const [phone, setPhone] = useState("+971569366806");
+  const [inviteCode, setInviteCode] = useState("");
+  const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -47,12 +48,12 @@ export default function LoginPage() {
       const payload =
         tab === "phone"
           ? {
-              ...(authMode === "register" ? { name } : {}),
+              ...(authMode === "register" ? { name, inviteCode } : {}),
               phone,
               pin,
             }
           : {
-              ...(authMode === "register" ? { name } : {}),
+              ...(authMode === "register" ? { name, inviteCode } : {}),
               email,
               password,
             };
@@ -60,7 +61,7 @@ export default function LoginPage() {
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
+        credentials: "include",
         body: JSON.stringify(payload),
       });
 
@@ -115,8 +116,8 @@ export default function LoginPage() {
           </span>
         </div>
         <p className="text-base text-[var(--ink-secondary)]">
-          Sign in with your phone and 4-digit PIN to sync farms, meter photos,
-          and SOS alerts.
+          Sign in with your phone and PIN or email and password to sync farms,
+          meter photos, and SOS alerts.
         </p>
       </div>
 
@@ -262,7 +263,7 @@ export default function LoginPage() {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Rashid Al Mazrouei"
+                    placeholder="Your full name"
                     className="w-full min-h-[54px] pl-11 pr-4 text-base rounded-xl bg-[var(--surface-subtle)] border border-[var(--hairline)] text-[var(--ink-primary)] focus:outline-none focus:border-[#C4A47C]"
                   />
                 </div>
@@ -286,7 +287,7 @@ export default function LoginPage() {
                       required
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+971569366806"
+                      placeholder="+971 5X XXX XXXX"
                       className="w-full min-h-[54px] pl-11 pr-4 text-base font-mono-tabular rounded-xl bg-[var(--surface-subtle)] border border-[var(--hairline)] text-[var(--ink-primary)] focus:outline-none focus:border-[#C4A47C]"
                     />
                   </div>
@@ -297,7 +298,7 @@ export default function LoginPage() {
                     htmlFor="auth-pin"
                     className="block text-sm font-semibold text-[var(--ink-primary)]"
                   >
-                    4-Digit PIN
+                    PIN
                   </label>
                   <div className="relative">
                     <KeyRound className="w-5 h-5 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -335,7 +336,7 @@ export default function LoginPage() {
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="admin@dhafra.ae"
+                      placeholder="name@example.com"
                       className="w-full min-h-[54px] pl-11 pr-4 text-base rounded-xl bg-[var(--surface-subtle)] border border-[var(--hairline)] text-[var(--ink-primary)] focus:outline-none focus:border-[#C4A47C]"
                     />
                   </div>
@@ -384,6 +385,27 @@ export default function LoginPage() {
               </div>
             )}
 
+            {authMode === "register" && (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="auth-invite-code"
+                  className="block text-xs sm:text-sm font-semibold text-[var(--ink-primary)]"
+                >
+                  Invite Code
+                </label>
+                <input
+                  id="auth-invite-code"
+                  type="text"
+                  required
+                  autoComplete="off"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                  placeholder="Enter pilot invite code"
+                  className="w-full min-h-[48px] px-3.5 text-sm rounded-xl bg-[var(--surface-subtle)] border border-[var(--hairline)] text-[var(--ink-primary)] focus:outline-none focus:border-[#C4A47C]"
+                />
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={submitting}
@@ -400,8 +422,9 @@ export default function LoginPage() {
           </form>
 
           <div className="pt-3 border-t border-[var(--hairline-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
-            <span className="font-mono-tabular">
-              Demo Admin: +971569366806 · PIN 4040
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#157347] dark:text-[#34D399]" />
+              <span>Encrypted session · HttpOnly cookie</span>
             </span>
             <EmblemChip
               variant={databaseMode === "neon_live" ? "water" : "gold"}

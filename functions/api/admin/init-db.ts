@@ -1,20 +1,20 @@
 import {
-  DEMO_ADMIN_PIN,
+  constantTimeStringEqual,
   getAuthSecret,
   getSessionFromRequest,
+  isAuthConfigError,
+  isValidBearerSecret,
 } from "../../_lib/auth";
 import {
   PagesContext,
   buildCorsHeaders,
+  getAdminWhatsAppConfig,
   getDatabaseMode,
   getSql,
   parseJsonBody,
 } from "../../_lib/db";
 
-const CORS_HEADERS = buildCorsHeaders("POST, OPTIONS");
-
 interface InitDbBody {
-  pin?: string;
   secret?: string;
 }
 
@@ -22,14 +22,19 @@ interface CountRow {
   count: number;
 }
 
-export async function onRequestOptions() {
-  return new Response(null, { status: 204, headers: CORS_HEADERS });
+export async function onRequestOptions(context?: PagesContext) {
+  return new Response(null, {
+    status: 204,
+    headers: buildCorsHeaders("POST, OPTIONS", context?.request),
+  });
 }
 
 export async function onRequestPost(context: PagesContext) {
+  const corsHeaders = buildCorsHeaders("POST, OPTIONS", context.request);
   try {
     const session = await getSessionFromRequest(context.request, context.env);
     const isAdminSession = session?.role === "admin";
+    const isBearerValid = isValidBearerSecret(context.request, context.env);
 
     let body: InitDbBody = {};
     const contentLength = context.request.headers.get("content-length");
@@ -43,34 +48,36 @@ export async function onRequestPost(context: PagesContext) {
         if (!parsed.ok) {
           return Response.json(
             { ok: false, error: parsed.error },
-            { status: parsed.status, headers: CORS_HEADERS }
+            { status: parsed.status, headers: corsHeaders }
           );
         }
         body = parsed.data;
       }
     }
 
-    const providedPin = typeof body.pin === "string" ? body.pin.trim() : "";
     const providedSecret =
       typeof body.secret === "string" ? body.secret.trim() : "";
+    let isBodySecretValid = false;
+    if (providedSecret.length > 0) {
+      try {
+        const effectiveSecret = getAuthSecret(context.env);
+        isBodySecretValid = constantTimeStringEqual(
+          providedSecret,
+          effectiveSecret
+        );
+      } catch {
+        isBodySecretValid = false;
+      }
+    }
 
-    const envAuthSecret = context.env?.AUTH_SECRET?.trim() ?? "";
-    const effectiveSecret = getAuthSecret(context.env);
-
-    const isPinValid = providedPin === DEMO_ADMIN_PIN;
-    const isSecretValid =
-      providedSecret.length > 0 &&
-      ((envAuthSecret.length > 0 && providedSecret === envAuthSecret) ||
-        providedSecret === effectiveSecret);
-
-    if (!isAdminSession && !isPinValid && !isSecretValid) {
+    if (!isAdminSession && !isBearerValid && !isBodySecretValid) {
       return Response.json(
         {
           ok: false,
           error:
-            "Unauthorized. Provide Admin PIN (4040), AUTH_SECRET, or sign in as Admin.",
+            "Unauthorized. Sign in as Admin or provide a valid AUTH_SECRET Bearer token.",
         },
-        { status: 401, headers: CORS_HEADERS }
+        { status: 401, headers: corsHeaders }
       );
     }
 
@@ -85,9 +92,13 @@ export async function onRequestPost(context: PagesContext) {
           message:
             "Add DATABASE_URL in Cloudflare Pages Environment Variables to activate Neon Postgres.",
         },
-        { status: 200, headers: CORS_HEADERS }
+        { status: 200, headers: corsHeaders }
       );
     }
+
+    // Fail-closed: verify AUTH_SECRET is configured properly in neon_live mode
+    getAuthSecret(context.env);
+    const adminWa = getAdminWhatsAppConfig(context.env);
 
     // 1. Create all 5 operational tables idempotently
     await sql`
@@ -117,7 +128,7 @@ export async function onRequestPost(context: PagesContext) {
         worker_name TEXT NOT NULL DEFAULT 'Farm Worker',
         worker_phone TEXT NOT NULL DEFAULT '+971 50 000 0000',
         meter_id TEXT NOT NULL DEFAULT 'METER-01',
-        admin_whatsapp TEXT NOT NULL DEFAULT '+971 56 936 6806',
+        admin_whatsapp TEXT NOT NULL DEFAULT '+971 50 000 0000',
         data_source TEXT NOT NULL DEFAULT 'real' CHECK (data_source IN ('real', 'test', 'simulated')),
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
@@ -173,13 +184,13 @@ export async function onRequestPost(context: PagesContext) {
     await sql`CREATE INDEX IF NOT EXISTS idx_whatsapp_messages_farm_created ON whatsapp_messages (farm_id, created_at DESC)`;
     await sql`CREATE INDEX IF NOT EXISTS idx_whatsapp_messages_data_source ON whatsapp_messages (data_source)`;
 
-    // 3. Idempotent seed inserts (ON CONFLICT DO NOTHING)
+    // 3. Idempotent seed inserts using env.ADMIN_WHATSAPP_NUMBER (no hardcoded personal PII)
     await sql`
       INSERT INTO users (id, name, phone, email, password_hash, role)
       VALUES (
         'user-admin-dhafra',
         'Dhafra Admin',
-        '+971569366806',
+        ${adminWa.number},
         'admin@dhafra.ae',
         'pbkdf2_sha256$100000$4468616672613230323653616c743031$6c84088220d7ba017c4631b57757c521675056b423010674f444b24d36a017dc',
         'admin'
@@ -197,33 +208,28 @@ export async function onRequestPost(context: PagesContext) {
           'al-mazrouei', 'al-mazrouei',
           'Al Mazrouei Date Farm — Mezaira''a, Liwa', 'Al Mazrouei Farm',
           'Mezaira''a, Liwa Oasis', 313, 'drip', 'high', 'ur',
-          'Demo Worker', '+971 50 000 0000', 'DEMO-METER-01', '+971 56 936 6806', 'simulated'
+          'Demo Worker 1', '+971 50 000 0000', 'DEMO-METER-01', ${adminWa.display}, 'simulated'
         ),
         (
           'al-mansoori', 'al-mansoori',
-          'Al Mansoori Oasis Farm — Qasr Al Sarab Rd', 'Al Mansoori Oasis',
-          'Qasr Al Sarab Corridor, Liwa', 420, 'bubbler', 'medium', 'hi',
-          'Demo Worker 2', '+971 50 000 0001', 'DEMO-METER-02', '+971 56 936 6806', 'simulated'
-        ),
-        (
-          'al-dhaheri', 'al-dhaheri',
-          'Al Dhaheri Heritage Grove — Arada, Al Dhafra', 'Al Dhaheri Grove',
-          'Arada, Al Dhafra', 215, 'flood', 'high', 'ar',
-          'Demo Worker 3', '+971 50 000 0002', 'DEMO-METER-03', '+971 56 936 6806', 'simulated'
-        ),
-        (
-          'al-qubaisi', 'al-qubaisi',
-          'Al Qubaisi Palm Estate — Hameem, Liwa', 'Al Qubaisi Estate',
-          'Hameem, Liwa Crescent', 380, 'drip', 'low', 'en',
-          'Demo Worker 4', '+971 50 000 0003', 'DEMO-METER-04', '+971 56 936 6806', 'simulated'
-        ),
-        (
-          'al-suwaidi', 'al-suwaidi',
-          'Al Suwaidi Desert Orchard — Madinat Zayed', 'Al Suwaidi Orchard',
-          'Madinat Zayed, Al Dhafra', 265, 'bubbler', 'medium', 'ur',
-          'Demo Worker 5', '+971 50 000 0004', 'DEMO-METER-05', '+971 56 936 6806', 'simulated'
+          'Al Mansoori Oasis Grove — Madinat Zayed', 'Al Mansoori Grove',
+          'Madinat Zayed, Al Dhafra', 420, 'bubbler', 'medium', 'hi',
+          'Demo Worker 2', '+971 50 000 0001', 'DEMO-METER-02', ${adminWa.display}, 'simulated'
         )
-      ON CONFLICT DO NOTHING
+      ON CONFLICT (id) DO UPDATE SET
+        slug = EXCLUDED.slug,
+        name = EXCLUDED.name,
+        short_name = EXCLUDED.short_name,
+        region = EXCLUDED.region,
+        palm_count = EXCLUDED.palm_count,
+        mode = EXCLUDED.mode,
+        salinity = EXCLUDED.salinity,
+        language = EXCLUDED.language,
+        worker_name = EXCLUDED.worker_name,
+        worker_phone = EXCLUDED.worker_phone,
+        meter_id = EXCLUDED.meter_id,
+        admin_whatsapp = EXCLUDED.admin_whatsapp,
+        data_source = EXCLUDED.data_source
     `;
 
     await sql`
@@ -234,10 +240,7 @@ export async function onRequestPost(context: PagesContext) {
         ('ocr-init-1-al-mazrouei', 'al-mazrouei', 'DEMO-METER-01', 4864.0, 29716, 64184, 'WhatsApp Photo', 'simulated', '2026-12-11T07:15:00Z'),
         ('ocr-init-2-al-mazrouei', 'al-mazrouei', 'DEMO-METER-01', 4660.8, 29128, 64772, 'WhatsApp Photo', 'simulated', '2026-12-04T07:10:00Z'),
         ('ocr-init-3-al-mazrouei', 'al-mazrouei', 'DEMO-METER-01', 4450.4, 29422, 64478, 'WhatsApp Photo', 'simulated', '2026-11-27T07:05:00Z'),
-        ('ocr-init-1-al-mansoori', 'al-mansoori', 'DEMO-METER-02', 6313.4, 30542, 95458, 'WhatsApp Photo', 'simulated', '2026-12-11T07:20:00Z'),
-        ('ocr-init-1-al-dhaheri', 'al-dhaheri', 'DEMO-METER-03', 3190.1, 29972, 34528, 'WhatsApp Photo', 'simulated', '2026-12-11T07:25:00Z'),
-        ('ocr-init-1-al-qubaisi', 'al-qubaisi', 'DEMO-METER-04', 5075.8, 21109, 92891, 'WhatsApp Photo', 'simulated', '2026-12-11T07:30:00Z'),
-        ('ocr-init-1-al-suwaidi', 'al-suwaidi', 'DEMO-METER-05', 3952.5, 19271, 60229, 'WhatsApp Photo', 'simulated', '2026-12-11T07:35:00Z')
+        ('ocr-init-1-al-mansoori', 'al-mansoori', 'DEMO-METER-02', 6313.4, 30542, 95458, 'WhatsApp Photo', 'simulated', '2026-12-11T07:20:00Z')
       ON CONFLICT DO NOTHING
     `;
 
@@ -262,14 +265,20 @@ export async function onRequestPost(context: PagesContext) {
           whatsapp_messages: Number(wRows[0]?.count ?? 0),
         },
       },
-      { status: 200, headers: CORS_HEADERS }
+      { status: 200, headers: corsHeaders }
     );
   } catch (err) {
+    if (isAuthConfigError(err)) {
+      return Response.json(
+        { ok: false, error: "Server auth secret is not configured." },
+        { status: 500, headers: corsHeaders }
+      );
+    }
     const message =
       err instanceof Error ? err.message : "Database initialization failed.";
     return Response.json(
       { ok: false, error: message },
-      { status: 500, headers: CORS_HEADERS }
+      { status: 500, headers: corsHeaders }
     );
   }
 }
@@ -277,12 +286,14 @@ export async function onRequestPost(context: PagesContext) {
 export async function onRequest(context: PagesContext) {
   const method = context.request.method.toUpperCase();
   if (method === "POST") return onRequestPost(context);
-  if (method === "OPTIONS") return onRequestOptions();
+  if (method === "OPTIONS") return onRequestOptions(context);
   return Response.json(
     { ok: false, error: `Method ${method} not allowed` },
     {
       status: 405,
-      headers: { ...CORS_HEADERS, Allow: "POST, OPTIONS" },
+      headers: buildCorsHeaders("POST, OPTIONS", context.request, {
+        Allow: "POST, OPTIONS",
+      }),
     }
   );
 }

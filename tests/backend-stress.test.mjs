@@ -10,6 +10,8 @@ const REPO_ROOT = path.resolve(__dirname, "..");
 
 const jiti = createJiti(import.meta.url);
 
+import crypto from "node:crypto";
+
 const weatherMod = await jiti.import(
   path.join(REPO_ROOT, "functions/api/weather.ts")
 );
@@ -19,10 +21,42 @@ const webhookMod = await jiti.import(
 const irrigationMod = await jiti.import(
   path.join(REPO_ROOT, "src/lib/irrigation.ts")
 );
+const farmsMod = await jiti.import(
+  path.join(REPO_ROOT, "functions/api/farms.ts")
+);
+const meterMod = await jiti.import(
+  path.join(REPO_ROOT, "functions/api/meter-readings.ts")
+);
+const sosMod = await jiti.import(
+  path.join(REPO_ROOT, "functions/api/sos.ts")
+);
+const initDbMod = await jiti.import(
+  path.join(REPO_ROOT, "functions/api/admin/init-db.ts")
+);
+const loginMod = await jiti.import(
+  path.join(REPO_ROOT, "functions/api/auth/login.ts")
+);
+const registerMod = await jiti.import(
+  path.join(REPO_ROOT, "functions/api/auth/register.ts")
+);
+const middlewareMod = await jiti.import(
+  path.join(REPO_ROOT, "functions/_middleware.ts")
+);
 
 const { onRequest: weatherOnRequest } = weatherMod;
 const { onRequest: webhookOnRequest } = webhookMod;
-const { calculateIrrigation, BASELINE_LITRES_PER_TREE } = irrigationMod;
+const {
+  calculateIrrigation,
+  computeNextFlushDate,
+  BASELINE_LITRES_PER_TREE,
+} = irrigationMod;
+const { onRequest: farmsOnRequest } = farmsMod;
+const { onRequest: meterOnRequest } = meterMod;
+const { onRequest: sosOnRequest } = sosMod;
+const { onRequest: initDbOnRequest } = initDbMod;
+const { onRequest: loginOnRequest } = loginMod;
+const { onRequest: registerOnRequest } = registerMod;
+const { onRequest: middlewareOnRequest } = middlewareMod;
 
 const results = [];
 let currentSuite = "";
@@ -114,7 +148,11 @@ suite("1. HTTP Method & CORS Fuzzing");
 await test("OPTIONS /api/weather returns 204 with CORS headers", async () => {
   const res = await weatherReq("OPTIONS");
   assert.equal(res.status, 204);
-  assert.equal(res.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.equal(
+    res.headers.get("Access-Control-Allow-Origin"),
+    "https://dhafra-water-ledger.pages.dev"
+  );
+  assert.equal(res.headers.get("Vary"), "Origin");
   assert.match(res.headers.get("Access-Control-Allow-Methods") ?? "", /GET/);
   assert.match(res.headers.get("Access-Control-Allow-Methods") ?? "", /OPTIONS/);
   assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
@@ -123,7 +161,11 @@ await test("OPTIONS /api/weather returns 204 with CORS headers", async () => {
 await test("OPTIONS /api/whatsapp/webhook returns 204 with CORS headers", async () => {
   const res = await webhookReq("OPTIONS");
   assert.equal(res.status, 204);
-  assert.equal(res.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.equal(
+    res.headers.get("Access-Control-Allow-Origin"),
+    "https://dhafra-water-ledger.pages.dev"
+  );
+  assert.equal(res.headers.get("Vary"), "Origin");
   assert.match(res.headers.get("Access-Control-Allow-Methods") ?? "", /POST/);
   assert.match(res.headers.get("Access-Control-Allow-Methods") ?? "", /GET/);
   assert.match(res.headers.get("Access-Control-Allow-Methods") ?? "", /OPTIONS/);
@@ -136,7 +178,11 @@ for (const method of ["PUT", "DELETE", "PATCH", "POST"]) {
     assert.equal(res.status, 405);
     assert.ok(res.headers.get("Allow"), "Missing Allow header");
     assert.match(res.headers.get("Allow"), /GET/);
-    assert.equal(res.headers.get("Access-Control-Allow-Origin"), "*");
+    assert.equal(
+      res.headers.get("Access-Control-Allow-Origin"),
+      "https://dhafra-water-ledger.pages.dev"
+    );
+    assert.equal(res.headers.get("Vary"), "Origin");
   });
 }
 
@@ -147,7 +193,11 @@ for (const method of ["PUT", "DELETE", "PATCH"]) {
     assert.ok(res.headers.get("Allow"), "Missing Allow header");
     assert.match(res.headers.get("Allow"), /POST/);
     assert.match(res.headers.get("Allow"), /GET/);
-    assert.equal(res.headers.get("Access-Control-Allow-Origin"), "*");
+    assert.equal(
+      res.headers.get("Access-Control-Allow-Origin"),
+      "https://dhafra-water-ledger.pages.dev"
+    );
+    assert.equal(res.headers.get("Vary"), "Origin");
   });
 }
 
@@ -681,16 +731,17 @@ await test("Liwa December baseline (ET0=3.5, drip, medium, 313 palms) produces r
     salinity: "medium",
   });
   assert.equal(BASELINE_LITRES_PER_TREE, 300);
-  // netEtc = 3.5 * 0.85 * 14 = 41.65 -> 41.7
+  // netEtc = 3.5 * 0.85 * 14 = 41.65 -> 41.6
   assert.equal(r.netEtcPerTree, 41.6);
-  // rawGross = 41.65 * 1.3 / 0.85 = 63.7 -> 64
-  assert.equal(r.grossLitresPerTree, 64);
-  // runtime = round((64 / 100) * 60) = 38 min
-  assert.equal(r.runtimeMinutes, 38);
-  assert.equal(r.totalDailyLitres, 64 * 313);
+  // Corrected FAO-56 leaching: rawGross = (41.65 / (1 - 0.30)) / 0.85 = 70.0 -> 70
+  assert.equal(r.grossLitresPerTree, 70);
+  // runtime = round((70 / 100) * 60) = 42 min
+  assert.equal(r.runtimeMinutes, 42);
+  assert.equal(r.totalDailyLitres, 70 * 313);
   assert.equal(r.baselineDailyLitres, 300 * 313);
-  assert.equal(r.dailySavedLitres, (300 - 64) * 313);
-  assert.equal(r.savingsPct, 79);
+  assert.equal(r.dailySavedLitres, (300 - 70) * 313);
+  assert.equal(r.savingsPct, 77);
+  assert.equal(r.peakSummerDeficitWarning, false);
 });
 
 await test("Extreme inputs never yield NaN, Infinity, or negative outputs", async () => {
@@ -767,6 +818,316 @@ for (const rel of REQUIRED_HTML) {
     );
   });
 }
+
+// ============================================================================
+// 8. MILESTONE 4 SECURITY, AGRONOMY, WEATHER & HYGIENE VERIFICATION
+// ============================================================================
+suite("8. Milestone 4 Security, Agronomy, Weather & Hygiene Verification");
+
+const NEON_ENV_NO_SECRET = {
+  DATABASE_URL: "postgres://user:pass@ep-demo.neon.tech/neondb?sslmode=require",
+};
+const NEON_ENV_SHORT_SECRET = {
+  DATABASE_URL: "postgres://user:pass@ep-demo.neon.tech/neondb?sslmode=require",
+  AUTH_SECRET: "too_short_secret",
+};
+const NEON_ENV_VALID_SECRET = {
+  DATABASE_URL: "postgres://user:pass@ep-demo.neon.tech/neondb?sslmode=require",
+  AUTH_SECRET: "a_very_strong_random_secret_with_more_than_32_characters_2026",
+};
+
+await test("Unauthenticated POST /api/farms returns 401", async () => {
+  const res = await farmsOnRequest({
+    request: new Request("https://dhafra-water-ledger.pages.dev/api/farms", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Unauthorized Farm", palmCount: 100 }),
+    }),
+    env: {},
+  });
+  assert.equal(res.status, 401);
+});
+
+await test("Unauthenticated POST /api/meter-readings returns 401", async () => {
+  const res = await meterOnRequest({
+    request: new Request("https://dhafra-water-ledger.pages.dev/api/meter-readings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ farmId: "al-mazrouei", readingM3: 100 }),
+    }),
+    env: {},
+  });
+  assert.equal(res.status, 401);
+});
+
+await test("Unauthenticated POST /api/sos returns 401", async () => {
+  const res = await sosOnRequest({
+    request: new Request("https://dhafra-water-ledger.pages.dev/api/sos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ farmId: "al-mazrouei", message: "valve leak" }),
+    }),
+    env: {},
+  });
+  assert.equal(res.status, 401);
+});
+
+await test("Unauthenticated PATCH /api/sos returns 401", async () => {
+  const res = await sosOnRequest({
+    request: new Request("https://dhafra-water-ledger.pages.dev/api/sos", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "sos-1", status: "resolved" }),
+    }),
+    env: {},
+  });
+  assert.equal(res.status, 401);
+});
+
+await test("Unauthenticated POST /api/admin/init-db (even with pin '4040' in neon_live) returns 401/403", async () => {
+  const res = await initDbOnRequest({
+    request: new Request("https://dhafra-water-ledger.pages.dev/api/admin/init-db", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: "4040" }),
+    }),
+    env: NEON_ENV_VALID_SECRET,
+  });
+  assert.ok(res.status === 401 || res.status === 403, `Expected 401/403, got ${res.status}`);
+  const json = await res.json();
+  assert.ok(!JSON.stringify(json).includes("4040"), "Error response leaked 4040");
+});
+
+await test("Missing AUTH_SECRET when DATABASE_URL is set returns 500 on login & register", async () => {
+  const loginRes = await loginOnRequest({
+    request: new Request("https://dhafra-water-ledger.pages.dev/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "admin@dhafra.ae", password: "Password123!" }),
+    }),
+    env: NEON_ENV_NO_SECRET,
+  });
+  assert.equal(loginRes.status, 500);
+  const loginJson = await loginRes.json();
+  assert.equal(loginJson.ok, false);
+  assert.match(loginJson.error, /auth secret is not configured/i);
+
+  const regRes = await registerOnRequest({
+    request: new Request("https://dhafra-water-ledger.pages.dev/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "farmer@dhafra.ae",
+        password: "Password123!",
+        fullName: "Test Farmer",
+      }),
+    }),
+    env: NEON_ENV_SHORT_SECRET,
+  });
+  assert.equal(regRes.status, 500);
+  const regJson = await regRes.json();
+  assert.equal(regJson.ok, false);
+  assert.match(regJson.error, /auth secret is not configured/i);
+});
+
+await test("GET /api/weather?lat=24.45&lon=54.37 forwards latitude=24.45&longitude=54.37 to Open-Meteo", async () => {
+  let capturedUrl = "";
+  await withMockFetch(
+    async (url) => {
+      capturedUrl = String(url);
+      return makeMockOpenMeteoResponse(4.2, 31.0);
+    },
+    async () => {
+      const res = await weatherReq("GET", "?lat=24.45&lon=54.37");
+      assert.equal(res.status, 200);
+      assert.match(capturedUrl, /latitude=24\.45/, `Unexpected Open-Meteo URL: ${capturedUrl}`);
+      assert.match(capturedUrl, /longitude=54\.37/, `Unexpected Open-Meteo URL: ${capturedUrl}`);
+      assert.ok(!capturedUrl.includes("23.1333"), "Still using hardcoded Liwa latitude");
+      const json = await res.json();
+      assert.equal(json.latitude, 24.45);
+      assert.equal(json.longitude, 54.37);
+    }
+  );
+});
+
+await test("POST /api/whatsapp/webhook enforces X-Hub-Signature-256 when WHATSAPP_APP_SECRET is set", async () => {
+  const secret = "meta_app_secret_test_key_2026";
+  const payload = JSON.stringify({
+    object: "whatsapp_business_account",
+    entry: [
+      {
+        changes: [
+          {
+            value: {
+              statuses: [{ id: "wamid.test", status: "delivered" }],
+            },
+          },
+        ],
+      },
+    ],
+  });
+
+  // Missing signature -> 401
+  const missingRes = await webhookReq("POST", {
+    body: payload,
+    headers: { "Content-Type": "application/json" },
+    env: { ...DEFAULT_ENV, WHATSAPP_APP_SECRET: secret },
+  });
+  assert.equal(missingRes.status, 401);
+
+  // Invalid signature -> 401
+  const badRes = await webhookReq("POST", {
+    body: payload,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Hub-Signature-256": "sha256=" + "0".repeat(64),
+    },
+    env: { ...DEFAULT_ENV, WHATSAPP_APP_SECRET: secret },
+  });
+  assert.equal(badRes.status, 401);
+
+  // Valid HMAC-SHA256 signature -> 200
+  const sig = crypto.createHmac("sha256", secret).update(payload).digest("hex");
+  const goodRes = await webhookReq("POST", {
+    body: payload,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Hub-Signature-256": `sha256=${sig}`,
+    },
+    env: { ...DEFAULT_ENV, WHATSAPP_APP_SECRET: secret },
+  });
+  assert.equal(goodRes.status, 200);
+});
+
+await test("GET /api/whatsapp/webhook fails closed (500) when live WHATSAPP_TOKEN is set without WHATSAPP_VERIFY_TOKEN", async () => {
+  const res = await webhookReq("GET", {
+    query: "?hub.mode=subscribe&hub.verify_token=dhafra_water_verify_2026&hub.challenge=12345",
+    env: { WHATSAPP_TOKEN: "EAA_LIVE_PRODUCTION_TOKEN_1234567890" },
+  });
+  assert.equal(res.status, 500);
+});
+
+await test("Middleware rejects arbitrary *.pages.dev Origin on POST with 403", async () => {
+  const res = await middlewareOnRequest({
+    request: new Request("https://dhafra-water-ledger.pages.dev/api/farms", {
+      method: "POST",
+      headers: {
+        Origin: "https://evil-attacker.pages.dev",
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+    }),
+    next: async () => new Response("ok", { status: 200 }),
+  });
+  assert.equal(res.status, 403);
+});
+
+await test("Unauthenticated GET /api/farms and /api/whatsapp/webhook?mode=logs mask phone numbers", async () => {
+  const farmsRes = await farmsOnRequest({
+    request: new Request("https://dhafra-water-ledger.pages.dev/api/farms", {
+      method: "GET",
+    }),
+    env: {},
+  });
+  assert.equal(farmsRes.status, 200);
+  const farmsJson = await farmsRes.json();
+  assert.ok(farmsJson.farms.length > 0);
+  for (const f of farmsJson.farms) {
+    if (f.worker_phone) {
+      assert.ok(f.worker_phone.includes("••"), `Unmasked worker_phone: ${f.worker_phone}`);
+    }
+    if (f.admin_whatsapp) {
+      assert.ok(f.admin_whatsapp.includes("••"), `Unmasked admin_whatsapp: ${f.admin_whatsapp}`);
+    }
+  }
+
+  const logsRes = await webhookReq("GET", { query: "?mode=logs" });
+  const logsJson = await logsRes.json();
+  assert.ok(
+    String(logsJson.adminWhatsApp).includes("••"),
+    `Unmasked adminWhatsApp: ${logsJson.adminWhatsApp}`
+  );
+});
+
+await test("irrigation.ts uses FAO-56 1/(1-LF) (40% LF => 1.667x), removes 295 cap, and flags peakSummerDeficitWarning", async () => {
+  // Verify 1 / (1 - LF) at 40% LF:
+  // ET0 = 6.0, winter Kc = 0.85, canopy = 14 -> netEtc = 71.4
+  // With LF = 0.40, drip efficiency = 0.85 -> 71.4 / 0.60 / 0.85 = 140.0
+  // (Old wrong formula would give 71.4 * 1.40 / 0.85 = 117.6 -> 118)
+  const highLf = calculateIrrigation({
+    et0: 6.0,
+    palmCount: 100,
+    mode: "drip",
+    salinity: "high",
+    season: "winter",
+  });
+  assert.equal(highLf.grossLitresPerTree, 140);
+  const effectiveLeachingMultiplier = (highLf.grossLitresPerTree * 0.85) / highLf.netEtcPerTree;
+  assert.ok(
+    Math.abs(effectiveLeachingMultiplier - 1 / (1 - 0.4)) < 0.01,
+    `Expected ~1.667x leaching multiplier, got ${effectiveLeachingMultiplier}`
+  );
+
+  // High summer ET0 = 11 must exceed 300 L (NO 295 cap) and set peakSummerDeficitWarning = true
+  const peakSummer = calculateIrrigation({
+    et0: 11,
+    palmCount: 313,
+    mode: "flood",
+    salinity: "high",
+    season: "summer",
+  });
+  assert.ok(
+    peakSummer.grossLitresPerTree > 300,
+    `Expected > 300 L/tree without 295 cap, got ${peakSummer.grossLitresPerTree}`
+  );
+  assert.equal(peakSummer.peakSummerDeficitWarning, true);
+  assert.equal(peakSummer.dailySavedLitres, 0);
+
+  // Dynamic future flush dates (never hardcoded Dec 15 / Dec 18 / Dec 24)
+  const flushDate = computeNextFlushDate(7, new Date("2026-06-01T00:00:00Z"));
+  assert.equal(flushDate, "Mon, Jun 8");
+  const liveFlush = highLf.nextFlushDate;
+  assert.match(liveFlush, /^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}$/);
+  assert.notEqual(liveFlush, "Tue, Dec 15");
+  assert.notEqual(liveFlush, "Fri, Dec 18");
+  assert.notEqual(liveFlush, "Thu, Dec 24");
+});
+
+await test("Zero occurrences of 971569366806 or 4040 in src/ or functions/", async () => {
+  const dirs = [path.join(REPO_ROOT, "src"), path.join(REPO_ROOT, "functions")];
+  const violations = [];
+  function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (/\.(ts|tsx|js|mjs|json|css)$/.test(entry.name)) {
+        const text = fs.readFileSync(full, "utf8");
+        if (text.includes("971569366806")) {
+          violations.push(`${path.relative(REPO_ROOT, full)}: contains 971569366806`);
+        }
+        if (/4040/.test(text)) {
+          violations.push(`${path.relative(REPO_ROOT, full)}: contains 4040`);
+        }
+      }
+    }
+  }
+  dirs.forEach(walk);
+  assert.deepEqual(violations, [], `Found forbidden literals: ${violations.join("; ")}`);
+});
+
+await test("All public/logos/*.png files are < 50 KB", async () => {
+  const logosDir = path.join(REPO_ROOT, "public/logos");
+  const pngs = fs.readdirSync(logosDir).filter((f) => f.endsWith(".png"));
+  assert.ok(pngs.length > 0, "No PNG files found in public/logos");
+  for (const file of pngs) {
+    const stat = fs.statSync(path.join(logosDir, file));
+    assert.ok(
+      stat.size < 50 * 1024,
+      `${file} is ${stat.size} bytes (exceeds 50 KB)`
+    );
+  }
+});
 
 // ============================================================================
 // SUMMARY

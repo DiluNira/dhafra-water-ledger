@@ -12,11 +12,13 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { EmblemChip } from "./EmblemUI";
+import { PageTransition, SlidingTabPill } from "./MotionPrimitives";
 import WhatsAppPanel from "./WhatsAppPanel";
 import { useAppState } from "@/context/AppStateContext";
 import {
   ADMIN_WHATSAPP_DISPLAY,
   ADMIN_WHATSAPP_NUMBER,
+  ADMIN_WHATSAPP_WA_ID,
   normalizeWhatsAppDigits,
 } from "@/lib/farms";
 import { WORKER_LANGUAGES, WorkerLanguage } from "@/lib/irrigation";
@@ -49,7 +51,7 @@ export default function WhatsAppPage() {
   } = useAppState();
 
   const activeDigits = normalizeWhatsAppDigits(testWhatsAppNumber);
-  const isDefaultAdmin = activeDigits === "971569366806";
+  const isDefaultAdmin = activeDigits === ADMIN_WHATSAPP_WA_ID;
   const recipientLabel = isDefaultAdmin
     ? ADMIN_WHATSAPP_DISPLAY
     : testWhatsAppNumber.trim() || ADMIN_WHATSAPP_DISPLAY;
@@ -105,7 +107,7 @@ export default function WhatsAppPage() {
   ]);
 
   return (
-    <div className="space-y-6">
+    <PageTransition className="space-y-6">
       {/* Clean Page Header + Back Breadcrumb */}
       <div className="space-y-2">
         <Link
@@ -134,13 +136,13 @@ export default function WhatsAppPage() {
       </div>
 
       {/* Language + Phone Number Setup Card */}
-      <section className="emblem-card p-5 sm:p-6 space-y-6 emblem-stage-enter">
-        {/* Clean Language Buttons */}
+      <section className="emblem-card p-5 sm:p-6 space-y-6">
+        {/* Clean Language Buttons with SlidingTabPill */}
         <div className="space-y-3">
           <p className="text-base font-semibold text-[var(--ink-primary)]">
             1. Choose message language
           </p>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-1.5">
             {LANGUAGE_ORDER.map((langKey) => {
               const lang = WORKER_LANGUAGES[langKey];
               const active = language === langKey;
@@ -148,11 +150,24 @@ export default function WhatsAppPage() {
                 <button
                   key={langKey}
                   type="button"
-                  data-active={active ? "true" : undefined}
                   onClick={() => updateParams({ language: langKey })}
-                  className="dwl-btn dwl-btn-ghost dwl-btn-lg !min-h-[54px]"
+                  className={`relative flex min-h-[48px] items-center justify-center rounded-xl px-3 font-semibold transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.97] ${
+                    active
+                      ? "text-[#F3F6F4]"
+                      : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                  }`}
                 >
-                  <span className={lang.dir === "rtl" ? "font-arabic text-lg" : "text-base"}>
+                  {active && (
+                    <SlidingTabPill
+                      layoutId="whatsapp-lang-pill"
+                      className="bg-[var(--primary)] border border-[var(--gold)] shadow-[inset_0_0_0_1px_rgba(222,194,152,0.28)]"
+                    />
+                  )}
+                  <span
+                    className={`relative z-10 ${
+                      lang.dir === "rtl" ? "font-arabic text-lg" : "text-base"
+                    }`}
+                  >
                     {lang.nativeLabel}
                   </span>
                 </button>
@@ -198,7 +213,7 @@ export default function WhatsAppPage() {
       </section>
 
       {/* Clean Message Preview + 3 Big Action Buttons */}
-      <section className="emblem-card p-5 sm:p-6 space-y-5 emblem-stage-enter">
+      <section className="emblem-card p-5 sm:p-6 space-y-5">
         <div className="space-y-2">
           <p className="text-base font-semibold text-[var(--ink-primary)]">
             Today&apos;s Message Preview ({previewMsg.languageLabel})
@@ -249,10 +264,10 @@ export default function WhatsAppPage() {
         </div>
       </section>
 
-      {/* Technical Details & Simulator Tucked Inside Collapsed Toggle */}
-      <details className="emblem-card overflow-hidden group">
+      {/* Interactive WhatsApp Webhook Simulator */}
+      <details open className="emblem-card overflow-hidden group">
         <summary className="list-none cursor-pointer p-5 flex items-center justify-between gap-3 text-sm sm:text-base font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] select-none">
-          <span>Technical Webhook &amp; Simulator (Optional)</span>
+          <span>Interactive Webhook Simulator (AR / UR / HI / EN)</span>
           <ChevronDown className="w-5 h-5 text-[var(--ink-muted)] transition-transform group-open:rotate-180 shrink-0" />
         </summary>
         <div className="px-4 sm:px-5 pb-5 space-y-4 border-t border-[var(--hairline-subtle)] pt-4">
@@ -281,6 +296,6 @@ export default function WhatsAppPage() {
           />
         </div>
       </details>
-    </div>
+    </PageTransition>
   );
 }

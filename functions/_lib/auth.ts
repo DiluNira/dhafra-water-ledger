@@ -1,4 +1,9 @@
-import type { PagesEnv } from "./db";
+import {
+  DEFAULT_ADMIN_WHATSAPP,
+  getAdminWhatsAppConfig,
+  isConfiguredDatabaseUrl,
+  type PagesEnv,
+} from "./db";
 
 export type UserRole = "admin" | "owner" | "worker";
 
@@ -15,10 +20,26 @@ interface SessionPayload extends SessionUser {
   exp: number;
 }
 
+export class AuthConfigError extends Error {
+  constructor(message = "Server auth secret is not configured.") {
+    super(message);
+    this.name = "AuthConfigError";
+  }
+}
+
+export function isAuthConfigError(err: unknown): err is AuthConfigError {
+  return (
+    err instanceof AuthConfigError ||
+    (err instanceof Error && err.name === "AuthConfigError")
+  );
+}
+
 export const SESSION_COOKIE_NAME = "dwl_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 const PBKDF2_ITERATIONS = 100_000;
-const FALLBACK_DEV_SECRET = "dhafra_water_ledger_edge_session_secret_2026";
+const MIN_AUTH_SECRET_LENGTH = 32;
+// Local demo_fallback secret ONLY — never used when DATABASE_URL is configured.
+const FALLBACK_DEV_SECRET = "dhafra_water_ledger_local_demo_only_secret_2026";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -47,7 +68,8 @@ function bytesToBase64Url(bytes: Uint8Array): string {
 }
 
 function base64UrlToBytes(str: string): Uint8Array {
-  const padded = str.replace(/-/g, "+").replace(/_/g, "/") +
+  const padded =
+    str.replace(/-/g, "+").replace(/_/g, "/") +
     "=".repeat((4 - (str.length % 4)) % 4);
   const binary = atob(padded);
   const out = new Uint8Array(binary.length);
@@ -64,6 +86,11 @@ function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
     diff |= a[i] ^ b[i];
   }
   return diff === 0;
+}
+
+export function constantTimeStringEqual(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  return constantTimeEqual(encoder.encode(a), encoder.encode(b));
 }
 
 /**
@@ -102,7 +129,7 @@ export async function hashPassword(
 }
 
 /**
- * Verifies a plaintext password or 4-digit PIN against a stored PBKDF2-SHA256 hash.
+ * Verifies a plaintext password or PIN against a stored PBKDF2-SHA256 hash.
  */
 export async function verifyPassword(
   secret: string,
@@ -148,9 +175,26 @@ export async function verifyPassword(
   return constantTimeEqual(new Uint8Array(derivedBits), expected);
 }
 
+/**
+ * Fail-closed AUTH_SECRET resolution:
+ * - Whenever DATABASE_URL is configured (neon_live), env.AUTH_SECRET MUST be set
+ *   and at least 32 characters long; otherwise throws AuthConfigError (HTTP 500).
+ * - Local dev fallback is permitted ONLY when DATABASE_URL is unset (demo_fallback).
+ */
 export function getAuthSecret(env?: PagesEnv): string {
   const val = env?.AUTH_SECRET?.trim();
-  if (val && val.length >= 16 && !val.startsWith("your_")) {
+  const isValidSecret = Boolean(
+    val && val.length >= MIN_AUTH_SECRET_LENGTH && !val.startsWith("your_")
+  );
+
+  if (isConfiguredDatabaseUrl(env?.DATABASE_URL)) {
+    if (!isValidSecret || !val) {
+      throw new AuthConfigError("Server auth secret is not configured.");
+    }
+    return val;
+  }
+
+  if (isValidSecret && val) {
     return val;
   }
   return FALLBACK_DEV_SECRET;
@@ -170,6 +214,7 @@ export async function signSessionToken(
   user: SessionUser,
   env?: PagesEnv
 ): Promise<string> {
+  const secret = getAuthSecret(env);
   const now = Math.floor(Date.now() / 1000);
   const payload: SessionPayload = {
     id: user.id,
@@ -182,7 +227,7 @@ export async function signSessionToken(
   };
 
   const payloadB64 = bytesToBase64Url(encoder.encode(JSON.stringify(payload)));
-  const key = await importHmacKey(getAuthSecret(env));
+  const key = await importHmacKey(secret);
   const sigBuf = await crypto.subtle.sign(
     "HMAC",
     key,
@@ -276,42 +321,82 @@ export async function getSessionFromRequest(
   return verifySessionToken(token, env);
 }
 
-export function buildSessionCookie(token: string, requestUrl?: string): string {
-  const isHttps = requestUrl ? requestUrl.startsWith("https://") : false;
-  const parts = [
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
-    "HttpOnly",
-    "Path=/",
-    "SameSite=Lax",
-    `Max-Age=${SESSION_TTL_SECONDS}`,
-  ];
-  if (isHttps) {
-    parts.push("Secure");
+/**
+ * Validates `Authorization: Bearer <AUTH_SECRET>` against the configured AUTH_SECRET.
+ * Fails closed when DATABASE_URL is configured and AUTH_SECRET is missing or < 32 chars.
+ */
+export function isValidBearerSecret(request: Request, env?: PagesEnv): boolean {
+  const authHeader = request.headers.get("Authorization")?.trim() ?? "";
+  if (!authHeader.toLowerCase().startsWith("bearer ")) return false;
+  const provided = authHeader.slice(7).trim();
+  if (!provided) return false;
+  try {
+    const effectiveSecret = getAuthSecret(env);
+    return constantTimeStringEqual(provided, effectiveSecret);
+  } catch {
+    return false;
   }
-  return parts.join("; ");
 }
 
-export function buildClearSessionCookie(requestUrl?: string): string {
-  const isHttps = requestUrl ? requestUrl.startsWith("https://") : false;
-  const parts = [
+/**
+ * Enforces either a valid `dwl_session` cookie or a valid `Authorization: Bearer <AUTH_SECRET>` token.
+ */
+export async function requireAuthOrBearer(
+  request: Request,
+  env?: PagesEnv
+): Promise<SessionUser | null> {
+  const session = await getSessionFromRequest(request, env);
+  if (session) return session;
+  if (isValidBearerSecret(request, env)) {
+    return {
+      id: "bearer-admin",
+      name: "API Service Admin",
+      phone: null,
+      email: "admin@dhafra.ae",
+      role: "admin",
+    };
+  }
+  return null;
+}
+
+export function buildSessionCookie(token: string): string {
+  return [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    "HttpOnly",
+    "Secure",
+    "SameSite=Lax",
+    "Path=/",
+    `Max-Age=${SESSION_TTL_SECONDS}`,
+  ].join("; ");
+}
+
+export function buildClearSessionCookie(): string {
+  return [
     `${SESSION_COOKIE_NAME}=`,
     "HttpOnly",
-    "Path=/",
+    "Secure",
     "SameSite=Lax",
+    "Path=/",
     "Max-Age=0",
-  ];
-  if (isHttps) {
-    parts.push("Secure");
-  }
-  return parts.join("; ");
+  ].join("; ");
 }
 
 export const DEMO_ADMIN_USER: SessionUser = {
   id: "user-admin-dhafra",
   name: "Dhafra Admin",
-  phone: "+971569366806",
+  phone: DEFAULT_ADMIN_WHATSAPP,
   email: "admin@dhafra.ae",
   role: "admin",
 };
 
-export const DEMO_ADMIN_PIN = "4040";
+export function getDemoAdminUser(env?: PagesEnv): SessionUser {
+  const adminWa = getAdminWhatsAppConfig(env);
+  return {
+    ...DEMO_ADMIN_USER,
+    phone: adminWa.number,
+  };
+}
+
+/** Salted PBKDF2-SHA256 hash matching db/seed.sql (no plaintext passcode stored). */
+export const SEEDED_ADMIN_PASSWORD_HASH =
+  "pbkdf2_sha256$100000$4468616672613230323653616c743031$6c84088220d7ba017c4631b57757c521675056b423010674f444b24d36a017dc";

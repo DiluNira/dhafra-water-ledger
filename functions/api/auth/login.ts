@@ -1,9 +1,11 @@
 import {
-  DEMO_ADMIN_PIN,
-  DEMO_ADMIN_USER,
+  SEEDED_ADMIN_PASSWORD_HASH,
   SessionUser,
   UserRole,
   buildSessionCookie,
+  getAuthSecret,
+  getDemoAdminUser,
+  isAuthConfigError,
   signSessionToken,
   verifyPassword,
 } from "../../_lib/auth";
@@ -17,8 +19,6 @@ import {
   sanitizePhone,
   sanitizeText,
 } from "../../_lib/db";
-
-const CORS_HEADERS = buildCorsHeaders("POST, OPTIONS");
 
 interface LoginBody {
   phone?: string;
@@ -36,17 +36,65 @@ interface DbUserRow {
   role: UserRole;
 }
 
-export async function onRequestOptions() {
-  return new Response(null, { status: 204, headers: CORS_HEADERS });
+interface BackoffEntry {
+  failures: number;
+  lockedUntil: number;
+  lastAttempt: number;
+}
+
+const MAX_FREE_FAILURES = 5;
+const BASE_LOCKOUT_SEC = 15;
+const MAX_LOCKOUT_SEC = 300;
+const STALE_ENTRY_MS = 15 * 60_000;
+const failureTracker = new Map<string, BackoffEntry>();
+
+export function _resetLoginBackoffForTests(): void {
+  failureTracker.clear();
+}
+
+function getClientIp(request: Request): string {
+  return (
+    request.headers.get("CF-Connecting-IP")?.trim() ||
+    request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
+    "unknown"
+  );
+}
+
+function recordFailure(key: string, nowMs = Date.now()): number {
+  const prev = failureTracker.get(key);
+  const failures =
+    prev && nowMs - prev.lastAttempt < STALE_ENTRY_MS ? prev.failures + 1 : 1;
+  let lockoutSec = 0;
+  let lockedUntil = 0;
+  if (failures >= MAX_FREE_FAILURES) {
+    lockoutSec = Math.min(
+      MAX_LOCKOUT_SEC,
+      BASE_LOCKOUT_SEC * Math.pow(2, failures - MAX_FREE_FAILURES)
+    );
+    lockedUntil = nowMs + lockoutSec * 1000;
+  }
+  failureTracker.set(key, { failures, lockedUntil, lastAttempt: nowMs });
+  return lockoutSec;
+}
+
+export async function onRequestOptions(context?: PagesContext) {
+  return new Response(null, {
+    status: 204,
+    headers: buildCorsHeaders("POST, OPTIONS", context?.request),
+  });
 }
 
 export async function onRequestPost(context: PagesContext) {
+  const corsHeaders = buildCorsHeaders("POST, OPTIONS", context.request);
   try {
+    // Fail-closed check: if DATABASE_URL is configured without a valid >=32-char AUTH_SECRET, return 500 immediately
+    getAuthSecret(context.env);
+
     const parsed = await parseJsonBody<LoginBody>(context.request);
     if (!parsed.ok) {
       return Response.json(
         { ok: false, error: parsed.error },
-        { status: parsed.status, headers: CORS_HEADERS }
+        { status: parsed.status, headers: corsHeaders }
       );
     }
 
@@ -54,9 +102,10 @@ export async function onRequestPost(context: PagesContext) {
     const rawPhone = sanitizePhone(body.phone, "");
     const phone = rawPhone ? normalizePhoneKey(rawPhone) : null;
     const emailRaw = sanitizeText(body.email, 160).toLowerCase();
-    const email = emailRaw && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)
-      ? emailRaw
-      : null;
+    const email =
+      emailRaw && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)
+        ? emailRaw
+        : null;
 
     const secret =
       typeof body.pin === "string" && body.pin.trim().length > 0
@@ -68,7 +117,32 @@ export async function onRequestPost(context: PagesContext) {
     if ((!phone && !email) || !secret) {
       return Response.json(
         { ok: false, error: "Phone or email and PIN/password are required." },
-        { status: 400, headers: CORS_HEADERS }
+        { status: 400, headers: corsHeaders }
+      );
+    }
+
+    const ip = getClientIp(context.request);
+    const trackerKey = `${ip}:${phone ?? email}`;
+    const nowMs = Date.now();
+    const existing = failureTracker.get(trackerKey);
+    if (existing && existing.lockedUntil > nowMs) {
+      const retryAfterSec = Math.max(
+        1,
+        Math.ceil((existing.lockedUntil - nowMs) / 1000)
+      );
+      return Response.json(
+        {
+          ok: false,
+          error:
+            "Too many failed sign-in attempts. Please wait before trying again.",
+        },
+        {
+          status: 429,
+          headers: {
+            ...corsHeaders,
+            "Retry-After": String(retryAfterSec),
+          },
+        }
       );
     }
 
@@ -87,17 +161,23 @@ export async function onRequestPost(context: PagesContext) {
 
       const row = rows[0];
       if (!row) {
+        const lockoutSec = recordFailure(trackerKey, nowMs);
+        const headers: Record<string, string> = { ...corsHeaders };
+        if (lockoutSec > 0) headers["Retry-After"] = String(lockoutSec);
         return Response.json(
           { ok: false, error: "Invalid phone/email or PIN/password." },
-          { status: 401, headers: CORS_HEADERS }
+          { status: lockoutSec > 0 ? 429 : 401, headers }
         );
       }
 
       const valid = await verifyPassword(secret, row.password_hash);
       if (!valid) {
+        const lockoutSec = recordFailure(trackerKey, nowMs);
+        const headers: Record<string, string> = { ...corsHeaders };
+        if (lockoutSec > 0) headers["Retry-After"] = String(lockoutSec);
         return Response.json(
           { ok: false, error: "Invalid phone/email or PIN/password." },
-          { status: 401, headers: CORS_HEADERS }
+          { status: lockoutSec > 0 ? 429 : 401, headers }
         );
       }
 
@@ -110,12 +190,22 @@ export async function onRequestPost(context: PagesContext) {
       };
     } else {
       // Graceful demo_fallback mode when DATABASE_URL is unset
-      const matchesAdmin =
-        (phone === DEMO_ADMIN_USER.phone || email === DEMO_ADMIN_USER.email) &&
-        secret === DEMO_ADMIN_PIN;
+      const demoAdmin = getDemoAdminUser(context.env);
+      const isAdminIdentity =
+        phone === demoAdmin.phone || email === demoAdmin.email;
 
-      if (matchesAdmin) {
-        user = DEMO_ADMIN_USER;
+      if (isAdminIdentity) {
+        const valid = await verifyPassword(secret, SEEDED_ADMIN_PASSWORD_HASH);
+        if (!valid) {
+          const lockoutSec = recordFailure(trackerKey, nowMs);
+          const headers: Record<string, string> = { ...corsHeaders };
+          if (lockoutSec > 0) headers["Retry-After"] = String(lockoutSec);
+          return Response.json(
+            { ok: false, error: "Invalid credentials." },
+            { status: lockoutSec > 0 ? 429 : 401, headers }
+          );
+        }
+        user = demoAdmin;
       } else if (secret.length >= 4) {
         user = {
           id: `demo-${phone ?? email}`,
@@ -125,30 +215,42 @@ export async function onRequestPost(context: PagesContext) {
           role: "owner",
         };
       } else {
+        const lockoutSec = recordFailure(trackerKey, nowMs);
+        const headers: Record<string, string> = { ...corsHeaders };
+        if (lockoutSec > 0) headers["Retry-After"] = String(lockoutSec);
         return Response.json(
           { ok: false, error: "Invalid credentials." },
-          { status: 401, headers: CORS_HEADERS }
+          { status: lockoutSec > 0 ? 429 : 401, headers }
         );
       }
     }
 
+    // Clear failure backoff on successful sign-in
+    failureTracker.delete(trackerKey);
+
     const token = await signSessionToken(user, context.env);
-    const cookie = buildSessionCookie(token, context.request.url);
+    const cookie = buildSessionCookie(token);
 
     return Response.json(
       { ok: true, user, database },
       {
         status: 200,
         headers: {
-          ...CORS_HEADERS,
+          ...corsHeaders,
           "Set-Cookie": cookie,
         },
       }
     );
-  } catch {
+  } catch (err) {
+    if (isAuthConfigError(err)) {
+      return Response.json(
+        { ok: false, error: "Server auth secret is not configured." },
+        { status: 500, headers: corsHeaders }
+      );
+    }
     return Response.json(
       { ok: false, error: "Unable to sign in right now." },
-      { status: 500, headers: CORS_HEADERS }
+      { status: 500, headers: corsHeaders }
     );
   }
 }
@@ -156,9 +258,14 @@ export async function onRequestPost(context: PagesContext) {
 export async function onRequest(context: PagesContext) {
   const method = context.request.method.toUpperCase();
   if (method === "POST") return onRequestPost(context);
-  if (method === "OPTIONS") return onRequestOptions();
+  if (method === "OPTIONS") return onRequestOptions(context);
   return Response.json(
     { ok: false, error: `Method ${method} not allowed` },
-    { status: 405, headers: { ...CORS_HEADERS, Allow: "POST, OPTIONS" } }
+    {
+      status: 405,
+      headers: buildCorsHeaders("POST, OPTIONS", context.request, {
+        Allow: "POST, OPTIONS",
+      }),
+    }
   );
 }

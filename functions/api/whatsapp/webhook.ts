@@ -5,20 +5,17 @@ import {
   calculateIrrigation,
 } from "../../../src/lib/irrigation";
 import { formatDailyPushMessage } from "../../../src/lib/messages";
-import {
-  ADMIN_WHATSAPP_DISPLAY,
-  ADMIN_WHATSAPP_NUMBER,
-  ADMIN_WHATSAPP_WA_ID,
-  LIWA_SPARE_MATCH,
-} from "../../../src/lib/farms";
+import { LIWA_SPARE_MATCH } from "../../../src/lib/farms";
 import { fetchLiwaWeather } from "../../../src/lib/weather";
-import { getSql, parseDataSource } from "../../_lib/db";
-
-interface PagesContext {
-  request: Request;
-  env: Record<string, string | undefined>;
-  waitUntil?: (promise: Promise<unknown>) => void;
-}
+import {
+  buildCorsHeaders,
+  getAdminWhatsAppConfig,
+  getSql,
+  maskPhoneNumber,
+  parseDataSource,
+  type PagesContext,
+} from "../../_lib/db";
+import { requireAuthOrBearer } from "../../_lib/auth";
 
 export interface WebhookLogEntry {
   id: string;
@@ -30,15 +27,8 @@ export interface WebhookLogEntry {
   et0: number;
   replyText: string;
   metaDispatched: boolean;
+  demoOnly?: boolean;
 }
-
-const CORS_HEADERS: Record<string, string> = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
-  "X-Content-Type-Options": "nosniff",
-  "Cache-Control": "no-store",
-};
 
 const VALID_MODES = new Set<IrrigationMode>(["drip", "bubbler", "flood"]);
 const VALID_SALINITIES = new Set<SalinityTier>(["low", "medium", "high"]);
@@ -46,6 +36,7 @@ const VALID_LANGUAGES = new Set<WorkerLanguage>(["ur", "hi", "ar", "en"]);
 const MAX_BODY_BYTES = 64 * 1024;
 const textEncoder = new TextEncoder();
 
+// Best-effort per-isolate in-memory ring buffer; production logs persist to Neon `whatsapp_messages`.
 const recentWebhookEvents: WebhookLogEntry[] = [];
 
 function recordEvent(entry: WebhookLogEntry) {
@@ -60,7 +51,7 @@ function isRealSecret(
   placeholderPrefix: string
 ): val is string {
   return Boolean(
-    val && val.trim().length > 0 && !val.startsWith(placeholderPrefix)
+    val && val.trim().length > 0 && !val.trim().startsWith(placeholderPrefix)
   );
 }
 
@@ -79,10 +70,10 @@ function sanitizeText(input: unknown, maxLen: number): string {
     .slice(0, maxLen);
 }
 
-function sanitizePhone(input: unknown): string {
-  if (typeof input !== "string") return ADMIN_WHATSAPP_NUMBER;
+function sanitizePhone(input: unknown, fallback: string): string {
+  if (typeof input !== "string") return fallback;
   const cleaned = input.replace(/[^\d+\-\s()]/g, "").trim().slice(0, 24);
-  return cleaned.length >= 6 ? cleaned : ADMIN_WHATSAPP_NUMBER;
+  return cleaned.length >= 6 ? cleaned : fallback;
 }
 
 function timingSafeEqual(a: string, b: string): boolean {
@@ -94,40 +85,102 @@ function timingSafeEqual(a: string, b: string): boolean {
   return mismatch === 0;
 }
 
-export async function onRequestOptions() {
+async function verifyMetaSignature(
+  rawBody: string,
+  signatureHeader: string | null,
+  appSecret: string
+): Promise<boolean> {
+  if (!signatureHeader || !signatureHeader.startsWith("sha256=")) {
+    return false;
+  }
+  const providedHex = signatureHeader.slice(7).trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(providedHex)) {
+    return false;
+  }
+  try {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      textEncoder.encode(appSecret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    const sigBuf = await crypto.subtle.sign(
+      "HMAC",
+      key,
+      textEncoder.encode(rawBody)
+    );
+    const expectedHex = Array.from(new Uint8Array(sigBuf), (b) =>
+      b.toString(16).padStart(2, "0")
+    ).join("");
+    return timingSafeEqual(providedHex, expectedHex);
+  } catch {
+    return false;
+  }
+}
+
+export async function onRequestOptions(context?: PagesContext) {
   return new Response(null, {
     status: 204,
-    headers: CORS_HEADERS,
+    headers: buildCorsHeaders("GET, POST, OPTIONS", context?.request),
   });
 }
 
 /**
  * Cloudflare Pages Function: Meta WhatsApp Business Cloud API Webhook Verification (GET)
- * Also supports ?mode=logs for inspecting recent webhook events.
+ * Also supports ?mode=logs for inspecting recent webhook events (phone numbers masked when unauthenticated).
  */
 export async function onRequestGet(context: PagesContext) {
+  const corsHeaders = buildCorsHeaders("GET, POST, OPTIONS", context.request);
   try {
     const { searchParams } = new URL(context.request.url);
     const mode = searchParams.get("hub.mode");
     const token = searchParams.get("hub.verify_token");
     const challenge = searchParams.get("hub.challenge");
+    const adminWa = getAdminWhatsAppConfig(context.env);
 
     if (searchParams.get("mode") === "logs") {
+      const session = await requireAuthOrBearer(context.request, context.env);
+      const isAuthed = session !== null;
       return Response.json(
         {
           ok: true,
           status: "connected",
-          adminWhatsApp: ADMIN_WHATSAPP_DISPLAY,
-          adminWaId: ADMIN_WHATSAPP_WA_ID,
+          authenticated: isAuthed,
+          adminWhatsApp: isAuthed
+            ? adminWa.display
+            : maskPhoneNumber(adminWa.display),
+          adminWaId: isAuthed ? adminWa.waId : "masked",
           count: recentWebhookEvents.length,
-          recentEvents: recentWebhookEvents,
+          recentEvents: isAuthed
+            ? recentWebhookEvents
+            : recentWebhookEvents.map((evt) => ({
+                ...evt,
+                from: maskPhoneNumber(evt.from),
+              })),
         },
-        { status: 200, headers: CORS_HEADERS }
+        { status: 200, headers: corsHeaders }
       );
     }
 
-    const expectedToken =
-      context.env?.WHATSAPP_VERIFY_TOKEN || "dhafra_water_verify_2026";
+    const isProdWhatsApp =
+      isRealSecret(context.env?.WHATSAPP_TOKEN, "your_") ||
+      isRealSecret(context.env?.WHATSAPP_ACCESS_TOKEN, "your_");
+
+    const configuredVerifyToken = context.env?.WHATSAPP_VERIFY_TOKEN?.trim();
+    if (isProdWhatsApp && !isRealSecret(configuredVerifyToken, "your_")) {
+      return Response.json(
+        {
+          ok: false,
+          error: "WHATSAPP_VERIFY_TOKEN must be configured in production.",
+        },
+        { status: 500, headers: corsHeaders }
+      );
+    }
+
+    const expectedToken = isRealSecret(configuredVerifyToken, "your_")
+      ? configuredVerifyToken
+      : "dhafra_water_verify_2026";
 
     if (
       mode === "subscribe" &&
@@ -141,13 +194,13 @@ export async function onRequestGet(context: PagesContext) {
       if (safeChallenge.length === 0 || safeChallenge !== challenge) {
         return Response.json(
           { ok: false, error: "Invalid hub.challenge format" },
-          { status: 400, headers: CORS_HEADERS }
+          { status: 400, headers: corsHeaders }
         );
       }
       return new Response(safeChallenge, {
         status: 200,
         headers: {
-          ...CORS_HEADERS,
+          ...corsHeaders,
           "Content-Type": "text/plain; charset=utf-8",
         },
       });
@@ -155,12 +208,12 @@ export async function onRequestGet(context: PagesContext) {
 
     return Response.json(
       { ok: false, error: "Webhook verification failed" },
-      { status: 403, headers: CORS_HEADERS }
+      { status: 403, headers: corsHeaders }
     );
   } catch {
     return Response.json(
       { ok: false, error: "Internal verification error" },
-      { status: 500, headers: CORS_HEADERS }
+      { status: 500, headers: corsHeaders }
     );
   }
 }
@@ -228,6 +281,7 @@ function detectIntent(
  * Cloudflare Pages Function: Meta WhatsApp Business Cloud API Incoming Webhook & Simulator Handler (POST)
  */
 export async function onRequestPost(context: PagesContext) {
+  const corsHeaders = buildCorsHeaders("GET, POST, OPTIONS", context.request);
   try {
     const contentLength = Number(
       context.request.headers.get("content-length") || 0
@@ -235,7 +289,7 @@ export async function onRequestPost(context: PagesContext) {
     if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
       return Response.json(
         { ok: false, error: "Payload exceeds maximum allowed size" },
-        { status: 413, headers: CORS_HEADERS }
+        { status: 413, headers: corsHeaders }
       );
     }
 
@@ -243,8 +297,27 @@ export async function onRequestPost(context: PagesContext) {
     if (textEncoder.encode(rawText).byteLength > MAX_BODY_BYTES) {
       return Response.json(
         { ok: false, error: "Payload exceeds maximum allowed size" },
-        { status: 413, headers: CORS_HEADERS }
+        { status: 413, headers: corsHeaders }
       );
+    }
+
+    // Enforce Meta X-Hub-Signature-256 HMAC-SHA256 verification whenever WHATSAPP_APP_SECRET is configured
+    const appSecret = context.env?.WHATSAPP_APP_SECRET;
+    if (isRealSecret(appSecret, "your_")) {
+      const signatureHeader = context.request.headers.get(
+        "X-Hub-Signature-256"
+      );
+      const validSig = await verifyMetaSignature(
+        rawText,
+        signatureHeader,
+        appSecret.trim()
+      );
+      if (!validSig) {
+        return Response.json(
+          { ok: false, error: "Invalid or missing X-Hub-Signature-256 signature." },
+          { status: 401, headers: corsHeaders }
+        );
+      }
     }
 
     let parsed: unknown;
@@ -253,14 +326,14 @@ export async function onRequestPost(context: PagesContext) {
     } catch {
       return Response.json(
         { ok: false, error: "Invalid JSON payload" },
-        { status: 400, headers: CORS_HEADERS }
+        { status: 400, headers: corsHeaders }
       );
     }
 
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return Response.json(
         { ok: false, error: "JSON body must be an object" },
-        { status: 400, headers: CORS_HEADERS }
+        { status: 400, headers: corsHeaders }
       );
     }
 
@@ -275,7 +348,7 @@ export async function onRequestPost(context: PagesContext) {
     ) {
       return Response.json(
         { ok: true, ignored: true, reason: "status_update" },
-        { status: 200, headers: CORS_HEADERS }
+        { status: 200, headers: corsHeaders }
       );
     }
 
@@ -288,7 +361,7 @@ export async function onRequestPost(context: PagesContext) {
     ) {
       return Response.json(
         { ok: false, error: "palmCount must be a number between 1 and 10000" },
-        { status: 400, headers: CORS_HEADERS }
+        { status: 400, headers: corsHeaders }
       );
     }
 
@@ -298,7 +371,7 @@ export async function onRequestPost(context: PagesContext) {
     ) {
       return Response.json(
         { ok: false, error: "Invalid irrigation mode" },
-        { status: 400, headers: CORS_HEADERS }
+        { status: 400, headers: corsHeaders }
       );
     }
 
@@ -308,7 +381,7 @@ export async function onRequestPost(context: PagesContext) {
     ) {
       return Response.json(
         { ok: false, error: "Invalid salinity tier" },
-        { status: 400, headers: CORS_HEADERS }
+        { status: 400, headers: corsHeaders }
       );
     }
 
@@ -318,12 +391,19 @@ export async function onRequestPost(context: PagesContext) {
     ) {
       return Response.json(
         { ok: false, error: "Invalid worker language" },
-        { status: 400, headers: CORS_HEADERS }
+        { status: 400, headers: corsHeaders }
       );
     }
 
+    const adminWa = getAdminWhatsAppConfig(context.env);
     const metaMessage = changeValue?.messages?.[0];
-    const from = sanitizePhone(metaMessage?.from ?? body.from);
+    const isMetaInbound = Boolean(metaMessage?.from);
+    const session = isMetaInbound
+      ? null
+      : await requireAuthOrBearer(context.request, context.env);
+    const isDemoSimulator = !isMetaInbound && session === null;
+
+    const from = sanitizePhone(metaMessage?.from ?? body.from, adminWa.number);
     const msgType =
       sanitizeText(metaMessage?.type ?? body.type ?? "text", 32) || "text";
     const incomingText =
@@ -366,12 +446,12 @@ export async function onRequestPost(context: PagesContext) {
     let dir: "rtl" | "ltr" = "ltr";
 
     if (intent === "sos") {
-      replyText = `*SOS alert logged — broken valve*\nFarm: ${farmName}\n\nNearest spare match (< 60 min):\n• ${LIWA_SPARE_MATCH.supplierName} (${LIWA_SPARE_MATCH.distanceLabel} · ETA ${LIWA_SPARE_MATCH.etaMinutes} min)\n• Part: ${LIWA_SPARE_MATCH.partName} (AED ${LIWA_SPARE_MATCH.priceAed})\n• Neighbor backup: ${LIWA_SPARE_MATCH.neighborBackup}\n\nOwner dashboard notified (${ADMIN_WHATSAPP_DISPLAY}). Shut Zone B sub-valve until repair.`;
+      replyText = `*SOS alert logged — broken valve*\nFarm: ${farmName}\n\nNearest spare match (< 60 min · demo catalog):\n• ${LIWA_SPARE_MATCH.supplierName} (${LIWA_SPARE_MATCH.distanceLabel} · ETA ${LIWA_SPARE_MATCH.etaMinutes} min)\n• Part: ${LIWA_SPARE_MATCH.partName} (AED ${LIWA_SPARE_MATCH.priceAed})\n• Neighbor backup: ${LIWA_SPARE_MATCH.neighborBackup}\n\nOwner dashboard notified (${isDemoSimulator ? maskPhoneNumber(adminWa.display) : adminWa.display}). Shut Zone B sub-valve until repair.`;
       dir = "ltr";
     } else if (intent === "ocr") {
       const dailyTotal = calculation.totalDailyLitres;
       const savedToday = Math.max(0, calculation.baselineDailyLitres - dailyTotal);
-      replyText = `*Friday meter OCR (simulated)*\nBorehole register: ${registerM3.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m³ (simulated reading)\nExtracted daily flow: ${dailyTotal.toLocaleString()} L (${calculation.grossLitresPerTree} L/palm)\nSimulated savings today: +${savedToday.toLocaleString()} L vs 300 L baseline.\n\nOwner 30-day ledger updated (${ADMIN_WHATSAPP_DISPLAY}).`;
+      replyText = `*Friday meter OCR (simulated)*\nBorehole register: ${registerM3.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m³ (simulated reading)\nExtracted daily flow: ${dailyTotal.toLocaleString()} L (${calculation.grossLitresPerTree} L/palm)\nSimulated savings today: +${savedToday.toLocaleString()} L vs 300 L baseline.\n\nOwner 30-day ledger updated (${isDemoSimulator ? maskPhoneNumber(adminWa.display) : adminWa.display}).`;
       dir = "ltr";
     } else {
       const formatted = formatDailyPushMessage({
@@ -434,15 +514,23 @@ export async function onRequestPost(context: PagesContext) {
       et0: weather.et0,
       replyText,
       metaDispatched,
+      demoOnly: isDemoSimulator,
     });
 
-    // Asynchronously persist inbound/outbound WhatsApp events to Neon when DATABASE_URL is configured
+    // Persist to Neon ONLY for verified Meta webhooks or authenticated simulator sessions
+    // (never allow unauthenticated simulator payloads to mutate live `real` DB rows).
     const sql = getSql(context.env);
-    if (sql) {
-      const dataSource = parseDataSource(
+    if (sql && !isDemoSimulator) {
+      const requestedSource = parseDataSource(
         body.data_source ?? body.dataSource,
-        metaMessage?.from ? "real" : "simulated"
+        isMetaInbound ? "real" : "simulated"
       );
+      const dataSource = isMetaInbound
+        ? requestedSource
+        : requestedSource === "real"
+          ? "simulated"
+          : requestedSource;
+
       const persistTask = Promise.all([
         sql`
           INSERT INTO whatsapp_messages (
@@ -477,8 +565,11 @@ export async function onRequestPost(context: PagesContext) {
       {
         ok: true,
         intent,
-        adminWhatsApp: ADMIN_WHATSAPP_DISPLAY,
-        adminWaId: ADMIN_WHATSAPP_WA_ID,
+        demoOnly: isDemoSimulator,
+        adminWhatsApp: isDemoSimulator
+          ? maskPhoneNumber(adminWa.display)
+          : adminWa.display,
+        adminWaId: isDemoSimulator ? "masked" : adminWa.waId,
         weather,
         calculation,
         replyText,
@@ -486,12 +577,12 @@ export async function onRequestPost(context: PagesContext) {
         metaDispatched,
         timestamp,
       },
-      { status: 200, headers: CORS_HEADERS }
+      { status: 200, headers: corsHeaders }
     );
   } catch {
     return Response.json(
       { ok: false, error: "Internal webhook processing error" },
-      { status: 500, headers: CORS_HEADERS }
+      { status: 500, headers: corsHeaders }
     );
   }
 }
@@ -500,15 +591,14 @@ export async function onRequest(context: PagesContext) {
   const method = context.request.method.toUpperCase();
   if (method === "GET") return onRequestGet(context);
   if (method === "POST") return onRequestPost(context);
-  if (method === "OPTIONS") return onRequestOptions();
+  if (method === "OPTIONS") return onRequestOptions(context);
   return Response.json(
     { ok: false, error: `Method ${method} not allowed` },
     {
       status: 405,
-      headers: {
-        ...CORS_HEADERS,
+      headers: buildCorsHeaders("GET, POST, OPTIONS", context.request, {
         Allow: "GET, POST, OPTIONS",
-      },
+      }),
     }
   );
 }

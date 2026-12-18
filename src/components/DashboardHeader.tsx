@@ -15,6 +15,7 @@ import {
   User,
 } from "lucide-react";
 import BrandMark from "./BrandMark";
+import { SlidingTabPill } from "./MotionPrimitives";
 import { useAppState } from "@/context/AppStateContext";
 
 interface DesktopNavItem {
@@ -44,7 +45,7 @@ export function DashboardHeader() {
     theme,
     toggleTheme,
     authUser,
-    farms,
+    operationalFarms,
     activeFarm,
     valveStatus,
     selectFarm,
@@ -81,10 +82,10 @@ export function DashboardHeader() {
             </div>
           </Link>
 
-          {/* Desktop Horizontal Navigation (6 calm items) */}
+          {/* Desktop Horizontal Navigation (6 calm items with Framer Motion SlidingTabPill) */}
           <nav
             aria-label="Primary navigation"
-            className="hidden items-center gap-1 rounded-xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-1 md:flex"
+            className="hidden items-center gap-1 rounded-2xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-1 md:flex"
           >
             {DESKTOP_NAV_ITEMS.map(({ href, label, icon: Icon }) => {
               const active = isRouteActive(pathname, href);
@@ -94,14 +95,21 @@ export function DashboardHeader() {
                 <Link
                   key={href}
                   href={href}
-                  className={`dwl-btn relative !min-h-[36px] h-9 !px-3 !text-sm ${
+                  aria-current={active ? "page" : undefined}
+                  className={`relative inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.97] ${
                     active
-                      ? "dwl-btn-primary"
-                      : "dwl-btn-ghost !border-transparent !bg-transparent"
+                      ? "text-[#F3F6F4]"
+                      : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                   }`}
                 >
+                  {active && (
+                    <SlidingTabPill
+                      layoutId="desktop-nav-pill"
+                      className="bg-[var(--primary)] border border-[var(--gold)] shadow-[inset_0_0_0_1px_rgba(222,194,152,0.28)]"
+                    />
+                  )}
                   <Icon
-                    className={`h-4 w-4 ${
+                    className={`relative z-10 h-4 w-4 ${
                       active
                         ? "text-[#DEC298]"
                         : showSosBadge
@@ -110,9 +118,9 @@ export function DashboardHeader() {
                     }`}
                     strokeWidth={1.75}
                   />
-                  <span>{label}</span>
+                  <span className="relative z-10">{label}</span>
                   {showSosBadge && (
-                    <span className="ml-0.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#C2410C] dark:bg-[#F97316] px-1.5 font-mono-tabular text-[10px] font-semibold text-white">
+                    <span className="relative z-10 ml-0.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#C2410C] dark:bg-[#F97316] px-1.5 font-mono-tabular text-[10px] font-semibold text-white">
                       !
                     </span>
                   )}
@@ -121,7 +129,7 @@ export function DashboardHeader() {
             })}
           </nav>
 
-          {/* Right Controls: Compact Farm Selector + Account Icon + Light/Dark Toggle */}
+          {/* Right Controls: Operational Date-Farm Selector + Account Icon + Light/Dark Toggle */}
           <div className="flex shrink-0 items-center gap-2">
             <div className="relative flex items-center">
               <Trees
@@ -135,9 +143,9 @@ export function DashboardHeader() {
                 id="header-farm-select"
                 value={activeFarm.id}
                 onChange={(e) => selectFarm(e.target.value)}
-                className="h-11 max-w-[136px] truncate rounded-full border border-[var(--hairline)] bg-[var(--surface-subtle)] pl-9 pr-7 text-sm font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--gold)] cursor-pointer sm:max-w-[200px]"
+                className="h-11 max-w-[136px] truncate rounded-full border border-[var(--hairline)] bg-[var(--surface-subtle)] pl-9 pr-7 text-sm font-medium text-[var(--ink-primary)] transition-transform duration-150 hover:border-[var(--gold)] cursor-pointer sm:max-w-[200px]"
               >
-                {farms.map((farm) => (
+                {operationalFarms.map((farm) => (
                   <option key={farm.id} value={farm.id}>
                     {farm.shortName}
                   </option>

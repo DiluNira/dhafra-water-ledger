@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import "./globals.css";
 import { AppStateProvider } from "@/context/AppStateContext";
 import AppShell from "@/components/AppShell";
+import AnimatedWaterBackdrop from "@/components/AnimatedWaterBackdrop";
 
 const GOOGLE_FONTS_URL =
   "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap";
@@ -23,17 +24,10 @@ export const metadata: Metadata = {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
       { url: "/icon-192.png", type: "image/png", sizes: "192x192" },
-      {
-        url: "/logos/dhafra-water-ledger-logo-light.png",
-        media: "(prefers-color-scheme: light)",
-      },
-      {
-        url: "/logos/dhafra-water-ledger-logo-dark.png",
-        media: "(prefers-color-scheme: dark)",
-      },
+      { url: "/icon-512.png", type: "image/png", sizes: "512x512" },
     ],
     shortcut: "/favicon.ico",
-    apple: "/apple-touch-icon.png",
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
 };
 
@@ -66,22 +60,16 @@ export default function RootLayout({
         <link rel="stylesheet" href={GOOGLE_FONTS_URL} />
         <link rel="icon" href="/favicon.ico" sizes="any" />
         <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+        <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
         <link
-          rel="icon"
-          type="image/png"
-          href="/logos/dhafra-water-ledger-logo-light.png"
-          media="(prefers-color-scheme: light)"
+          rel="apple-touch-icon"
+          sizes="180x180"
+          href="/apple-touch-icon.png"
         />
-        <link
-          rel="icon"
-          type="image/png"
-          href="/logos/dhafra-water-ledger-logo-dark.png"
-          media="(prefers-color-scheme: dark)"
-        />
-        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-screen font-sans text-[var(--ink-primary)] antialiased">
+        <AnimatedWaterBackdrop />
         <AppStateProvider>
           <AppShell>{children}</AppShell>
         </AppStateProvider>

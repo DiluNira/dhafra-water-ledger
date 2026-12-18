@@ -6,16 +6,6 @@
  *   DATABASE_URL="postgres://..." npm run db:setup
  *   DATABASE_URL="postgres://..." npm run db:setup -- --file ./my-real-data.json
  *   DATABASE_URL="postgres://..." npm run db:setup -- --file ./qa-data.json --skip-seed
- *
- * Supported JSON structure for --file:
- * {
- *   "data_source": "real" | "test" | "simulated",
- *   "users": [{ "id?", "name", "phone?", "email?", "password" | "pin" | "password_hash", "role?" }],
- *   "farms": [{ "id?", "slug?", "name", "short_name", "region?", "palm_count", "mode?", "salinity?", "language?", "worker_name?", "worker_phone?", "meter_id?", "admin_whatsapp?", "data_source?" }],
- *   "meter_readings": [{ "id?", "farm_id", "meter_id?", "register_m3", "pumped_litres", "saved_litres?", "source?", "data_source?", "recorded_at?" }],
- *   "valve_sos_alerts": [{ "id?", "farm_id", "zone", "issue", "matched_supplier?", "status?", "data_source?", "created_at?" }],
- *   "whatsapp_messages": [{ "id?", "farm_id?", "direction", "phone", "intent?", "body", "reply_text?", "data_source?", "created_at?" }]
- * }
  */
 
 import fs from "node:fs";
@@ -28,6 +18,9 @@ const REPO_ROOT = path.resolve(__dirname, "..");
 
 const VALID_SOURCES = new Set(["real", "test", "simulated"]);
 const encoder = new TextEncoder();
+const DEFAULT_ADMIN_WHATSAPP_DISPLAY =
+  process.env.ADMIN_WHATSAPP_NUMBER || "+971 50 000 0000";
+const DEFAULT_ADMIN_WHATSAPP_E164 = `+${DEFAULT_ADMIN_WHATSAPP_DISPLAY.replace(/\D/g, "") || "971500000000"}`;
 
 function parseArgs(argv) {
   const args = { file: null, skipSeed: false };
@@ -78,11 +71,13 @@ async function hashSecret(secret) {
 }
 
 function slugify(input) {
-  return String(input || "farm")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60) || `farm-${Date.now()}`;
+  return (
+    String(input || "farm")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || `farm-${Date.now()}`
+  );
 }
 
 async function runSqlFile(sql, relPath) {
@@ -118,8 +113,11 @@ async function importJsonFile(sql, filePath) {
     for (const u of raw.users) {
       const id = u.id || `user-${crypto.randomUUID()}`;
       const passwordHash =
-        u.password_hash || (await hashSecret(String(u.pin ?? u.password ?? "4040")));
-      const role = ["admin", "owner", "worker"].includes(u.role) ? u.role : "owner";
+        u.password_hash ||
+        (await hashSecret(String(u.pin ?? u.password ?? crypto.randomUUID())));
+      const role = ["admin", "owner", "worker"].includes(u.role)
+        ? u.role
+        : "owner";
       await sql`
         INSERT INTO users (id, name, phone, email, password_hash, role)
         VALUES (${id}, ${u.name || "Farm User"}, ${u.phone || null}, ${u.email || null}, ${passwordHash}, ${role})
@@ -133,7 +131,9 @@ async function importJsonFile(sql, filePath) {
     for (const f of raw.farms) {
       const slug = f.slug || slugify(f.short_name || f.name);
       const id = f.id || slug;
-      const ds = VALID_SOURCES.has(f.data_source) ? f.data_source : defaultSource;
+      const ds = VALID_SOURCES.has(f.data_source)
+        ? f.data_source
+        : defaultSource;
       await sql`
         INSERT INTO farms (
           id, slug, name, short_name, region, palm_count, mode, salinity, language,
@@ -150,7 +150,7 @@ async function importJsonFile(sql, filePath) {
           ${f.worker_name || "Farm Worker"},
           ${f.worker_phone || "+971 50 000 0000"},
           ${f.meter_id || `METER-${slug.slice(0, 6).toUpperCase()}`},
-          ${f.admin_whatsapp || "+971 56 936 6806"},
+          ${f.admin_whatsapp || DEFAULT_ADMIN_WHATSAPP_DISPLAY},
           ${ds}
         )
         ON CONFLICT DO NOTHING
@@ -162,7 +162,9 @@ async function importJsonFile(sql, filePath) {
   if (Array.isArray(raw.meter_readings)) {
     for (const m of raw.meter_readings) {
       const id = m.id || `ocr-${crypto.randomUUID()}`;
-      const ds = VALID_SOURCES.has(m.data_source) ? m.data_source : defaultSource;
+      const ds = VALID_SOURCES.has(m.data_source)
+        ? m.data_source
+        : defaultSource;
       await sql`
         INSERT INTO meter_readings (
           id, farm_id, meter_id, register_m3, pumped_litres, saved_litres, source, data_source, recorded_at
@@ -185,7 +187,9 @@ async function importJsonFile(sql, filePath) {
   if (Array.isArray(raw.valve_sos_alerts)) {
     for (const s of raw.valve_sos_alerts) {
       const id = s.id || `sos-${crypto.randomUUID()}`;
-      const ds = VALID_SOURCES.has(s.data_source) ? s.data_source : defaultSource;
+      const ds = VALID_SOURCES.has(s.data_source)
+        ? s.data_source
+        : defaultSource;
       const status = ["open", "dispatched", "resolved"].includes(s.status)
         ? s.status
         : "open";
@@ -209,7 +213,9 @@ async function importJsonFile(sql, filePath) {
   if (Array.isArray(raw.whatsapp_messages)) {
     for (const w of raw.whatsapp_messages) {
       const id = w.id || `wa-${crypto.randomUUID()}`;
-      const ds = VALID_SOURCES.has(w.data_source) ? w.data_source : defaultSource;
+      const ds = VALID_SOURCES.has(w.data_source)
+        ? w.data_source
+        : defaultSource;
       const direction = w.direction === "outbound" ? "outbound" : "inbound";
       await sql`
         INSERT INTO whatsapp_messages (
@@ -217,7 +223,7 @@ async function importJsonFile(sql, filePath) {
         )
         VALUES (
           ${id}, ${w.farm_id || null}, ${direction},
-          ${w.phone || "+971569366806"}, ${w.intent || "runtime"},
+          ${w.phone || DEFAULT_ADMIN_WHATSAPP_E164}, ${w.intent || "runtime"},
           ${w.body || ""}, ${w.reply_text || ""},
           ${ds}, ${w.created_at || new Date().toISOString()}
         )

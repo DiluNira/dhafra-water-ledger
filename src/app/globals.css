@@ -27,8 +27,11 @@
   --status-ok: #157347;
   --ease-emblem: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* Seamless flowing water-wave & desert-oasis ripple SVG pattern (Light Mode ~6-8% opacity) */
-  --water-pattern-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='180' viewBox='0 0 360 180' fill='none'%3E%3Cpath d='M0 32 Q45 14 90 32 T180 32 T270 32 T360 32' stroke='%231D6FA5' stroke-opacity='0.075' stroke-width='1.25'/%3E%3Cpath d='M0 52 Q45 36 90 52 T180 52 T270 52 T360 52' stroke='%23C4A47C' stroke-opacity='0.075' stroke-width='1' stroke-dasharray='4 6'/%3E%3Cpath d='M0 96 Q45 78 90 96 T180 96 T270 96 T360 96' stroke='%231D6FA5' stroke-opacity='0.065' stroke-width='1.15'/%3E%3Cpath d='M0 122 Q45 104 90 122 T180 122 T270 122 T360 122' stroke='%23C4A47C' stroke-opacity='0.068' stroke-width='1.05'/%3E%3Cpath d='M0 154 Q45 138 90 154 T180 154 T270 154 T360 154' stroke='%231D6FA5' stroke-opacity='0.06' stroke-width='1'/%3E%3Ccircle cx='90' cy='96' r='26' stroke='%231D6FA5' stroke-opacity='0.055' stroke-width='0.9'/%3E%3Ccircle cx='90' cy='96' r='44' stroke='%23C4A47C' stroke-opacity='0.055' stroke-width='0.8' stroke-dasharray='3 5'/%3E%3Ccircle cx='270' cy='32' r='22' stroke='%23C4A47C' stroke-opacity='0.06' stroke-width='0.85'/%3E%3Ccircle cx='270' cy='154' r='30' stroke='%231D6FA5' stroke-opacity='0.05' stroke-width='0.85'/%3E%3C/svg%3E");
+  /* Animated water wave layer colors (Light Mode: Cerulean #1D6FA5 & Deep Palm Forest #14362B) */
+  --wave-fill-1: rgba(29, 111, 165, 0.09);
+  --wave-fill-2: rgba(20, 54, 43, 0.065);
+  --wave-fill-3: rgba(29, 111, 165, 0.055);
+  --wave-fill-4: rgba(20, 54, 43, 0.045);
 }
 
 .dark {
@@ -55,8 +58,11 @@
   --hairline-subtle: rgba(222, 194, 152, 0.14);
   --status-ok: #34d399;
 
-  /* Luminous flowing water contours & desert-oasis ripples (Dark Mode ~7-9% opacity) */
-  --water-pattern-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='180' viewBox='0 0 360 180' fill='none'%3E%3Cpath d='M0 32 Q45 14 90 32 T180 32 T270 32 T360 32' stroke='%232E93D6' stroke-opacity='0.09' stroke-width='1.25'/%3E%3Cpath d='M0 52 Q45 36 90 52 T180 52 T270 52 T360 52' stroke='%23DEC298' stroke-opacity='0.08' stroke-width='1' stroke-dasharray='4 6'/%3E%3Cpath d='M0 96 Q45 78 90 96 T180 96 T270 96 T360 96' stroke='%232E93D6' stroke-opacity='0.08' stroke-width='1.15'/%3E%3Cpath d='M0 122 Q45 104 90 122 T180 122 T270 122 T360 122' stroke='%23DEC298' stroke-opacity='0.075' stroke-width='1.05'/%3E%3Cpath d='M0 154 Q45 138 90 154 T180 154 T270 154 T360 154' stroke='%232E93D6' stroke-opacity='0.07' stroke-width='1'/%3E%3Ccircle cx='90' cy='96' r='26' stroke='%232E93D6' stroke-opacity='0.075' stroke-width='0.9'/%3E%3Ccircle cx='90' cy='96' r='44' stroke='%23DEC298' stroke-opacity='0.07' stroke-width='0.8' stroke-dasharray='3 5'/%3E%3Ccircle cx='270' cy='32' r='22' stroke='%23DEC298' stroke-opacity='0.075' stroke-width='0.85'/%3E%3Ccircle cx='270' cy='154' r='30' stroke='%232E93D6' stroke-opacity='0.065' stroke-width='0.85'/%3E%3C/svg%3E");
+  /* Animated water wave layer colors (Dark Mode: Cerulean #2E93D6 & Deep Palm Forest #184A3B) */
+  --wave-fill-1: rgba(46, 147, 214, 0.14);
+  --wave-fill-2: rgba(24, 74, 59, 0.22);
+  --wave-fill-3: rgba(46, 147, 214, 0.09);
+  --wave-fill-4: rgba(24, 74, 59, 0.16);
 }
 
 html {
@@ -66,45 +72,14 @@ html {
 }
 
 body {
-  background-color: var(--ground);
-  background-image:
-    radial-gradient(
-      900px 520px at 88% -8%,
-      rgba(29, 111, 165, 0.065),
-      transparent 65%
-    ),
-    radial-gradient(
-      760px 460px at 8% 102%,
-      rgba(196, 164, 124, 0.075),
-      transparent 62%
-    ),
-    var(--water-pattern-svg);
-  background-repeat: no-repeat, no-repeat, repeat;
-  background-size: auto, auto, 360px 180px;
-  background-attachment: fixed, fixed, scroll;
+  background-color: transparent;
   color: var(--ink-primary);
   font-family:
     var(--font-plus-jakarta-sans), var(--font-ibm-plex-sans-arabic),
     "Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, -apple-system,
     BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   overflow-x: clip;
-  transition: background-color 180ms ease, color 180ms ease;
   -webkit-font-smoothing: antialiased;
-}
-
-.dark body {
-  background-image:
-    radial-gradient(
-      960px 560px at 88% -8%,
-      rgba(46, 147, 214, 0.1),
-      transparent 66%
-    ),
-    radial-gradient(
-      800px 480px at 10% 102%,
-      rgba(222, 194, 152, 0.08),
-      transparent 64%
-    ),
-    var(--water-pattern-svg);
 }
 
 .font-arabic {
@@ -127,6 +102,7 @@ body {
 :focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 2px;
+  border-radius: 0.5rem;
 }
 
 /* Emblem-framed card surface with subtle desert gold hairline & crisp elevation */
@@ -150,10 +126,26 @@ body {
     inset 0 1px 0 rgba(222, 194, 152, 0.07);
 }
 
+/* Interactive card tactile lift & press (GPU-composited transform/opacity only) */
+.emblem-card-interactive {
+  transition:
+    transform 180ms var(--ease-emblem),
+    opacity 180ms var(--ease-emblem);
+  will-change: transform;
+}
+
+.emblem-card-interactive:hover {
+  transform: translateY(-2px);
+}
+
+.emblem-card-interactive:active {
+  transform: scale(0.98);
+}
+
 /* ==========================================================================
    Unified Rub el Hizb Emblem-Matched Button System (.dwl-btn*)
    Shared chamfered octagonal geometry, double-hairline desert-gold accent,
-   consistent height/padding rhythm, and smooth hover/active transitions.
+   tactile GPU-composited lift/press micro-interactions & crisp focus rings.
    ========================================================================== */
 
 .dwl-btn {
@@ -182,15 +174,23 @@ body {
     0 6px
   );
   transition:
-    background-color 160ms var(--ease-emblem),
-    border-color 160ms var(--ease-emblem),
-    color 160ms var(--ease-emblem),
-    box-shadow 160ms var(--ease-emblem),
-    transform 120ms var(--ease-emblem);
+    transform 150ms var(--ease-emblem),
+    opacity 150ms var(--ease-emblem),
+    clip-path 150ms var(--ease-emblem);
+  will-change: transform;
+}
+
+.dwl-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
 }
 
 .dwl-btn:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: scale(0.97);
+}
+
+.dwl-btn:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }
 
 .dwl-btn:disabled,
@@ -333,6 +333,121 @@ body {
   box-shadow: inset 0 0 0 1px rgba(222, 194, 152, 0.3);
 }
 
+/* ==========================================================================
+   GPU-Accelerated Animated Water Waves Backdrop & Liquid Gauge Oscillation
+   ========================================================================== */
+
+@keyframes dwlWaveMoveForever {
+  0% {
+    transform: translate3d(-90px, 0, 0);
+  }
+  100% {
+    transform: translate3d(85px, 0, 0);
+  }
+}
+
+@keyframes dwlWaveSwell {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, 6px, 0);
+  }
+}
+
+/* Seamless 200%-width parallax wave drift animations (GPU-composited) */
+@keyframes dwlDriftLeft {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes dwlDriftRight {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes dwlGaugeWaveSlide {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-160px, 0, 0);
+  }
+}
+
+.dwl-gauge-wave-front {
+  animation: dwlGaugeWaveSlide 4.2s linear infinite;
+  will-change: transform;
+}
+
+.dwl-gauge-wave-back {
+  animation: dwlGaugeWaveSlide 6.4s linear infinite reverse;
+  will-change: transform;
+}
+
+.dwl-wave-band {
+  will-change: transform;
+}
+
+.dwl-drift-slow {
+  animation: dwlDriftLeft 34s linear infinite;
+}
+
+.dwl-drift-mid {
+  animation: dwlDriftRight 24s linear infinite;
+}
+
+.dwl-drift-fast {
+  animation: dwlDriftLeft 16s linear infinite;
+}
+
+.dwl-drift-fore {
+  animation: dwlDriftRight 11s linear infinite;
+}
+
+.dwl-wave-swell {
+  will-change: transform;
+  animation: dwlWaveSwell 9s ease-in-out infinite;
+}
+
+.dwl-wave-parallax > use {
+  will-change: transform;
+  animation: dwlWaveMoveForever 25s cubic-bezier(0.55, 0.5, 0.45, 0.5) infinite;
+}
+
+.dwl-wave-parallax > use.dwl-wave-layer-1 {
+  fill: var(--wave-fill-1);
+  animation-delay: -2s;
+  animation-duration: 7s;
+}
+
+.dwl-wave-parallax > use.dwl-wave-layer-2 {
+  fill: var(--wave-fill-2);
+  animation-delay: -3s;
+  animation-duration: 10s;
+}
+
+.dwl-wave-parallax > use.dwl-wave-layer-3 {
+  fill: var(--wave-fill-3);
+  animation-delay: -4s;
+  animation-duration: 13s;
+}
+
+.dwl-wave-parallax > use.dwl-wave-layer-4 {
+  fill: var(--wave-fill-4);
+  animation-delay: -5s;
+  animation-duration: 20s;
+}
+
 /* Geometric Rub el Hizb animations */
 @keyframes rubSpinSlow {
   from {
@@ -410,10 +525,27 @@ body {
   .rub-spin-slow,
   .rub-spin-reverse,
   .rub-pulse,
-  .water-wave-slide {
+  .water-wave-slide,
+  .dwl-gauge-wave-front,
+  .dwl-gauge-wave-back,
+  .dwl-wave-swell,
+  .dwl-wave-band,
+  .dwl-wave-parallax > use {
     animation: none !important;
     transform: none !important;
     opacity: 1 !important;
+  }
+
+  .dwl-btn,
+  .emblem-card-interactive {
+    transition: none !important;
+  }
+
+  .dwl-btn:hover:not(:disabled),
+  .dwl-btn:active:not(:disabled),
+  .emblem-card-interactive:hover,
+  .emblem-card-interactive:active {
+    transform: none !important;
   }
 
   * {

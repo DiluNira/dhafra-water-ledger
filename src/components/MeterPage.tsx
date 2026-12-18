@@ -7,6 +7,7 @@ import {
   Camera,
   CheckCircle2,
   ExternalLink,
+  Info,
   Loader2,
   ShieldCheck,
 } from "lucide-react";
@@ -20,6 +21,7 @@ import {
 export default function MeterPage() {
   const {
     activeFarm,
+    isLocalDemoMode,
     palmCount,
     mode,
     salinity,
@@ -102,7 +104,7 @@ export default function MeterPage() {
       // Offline graceful fallback already initialized
     }
 
-    recordMeterOcr({
+    const result = recordMeterOcr({
       registerM3: validReg,
       pumpedLitresToday: pumped,
       savedLitresToday: saved,
@@ -113,8 +115,11 @@ export default function MeterPage() {
     setRegisterInput(
       (validReg + Number((pumped / 1000).toFixed(1))).toFixed(1)
     );
+    const modeNote = result.localOnly
+      ? " (Interactive Demo Mode — Local Only)"
+      : " (Saved to Neon)";
     setOcrFeedback(
-      `Friday meter OCR (simulated): ${validReg.toFixed(1)} m³ (simulated reading) · Simulated savings today: +${saved.toLocaleString()} L`
+      `Simulated OCR logged: ${validReg.toFixed(1)} m³ · Simulated savings today: +${saved.toLocaleString()} L${modeNote}`
     );
     setSubmittingOcr(false);
   }
@@ -144,9 +149,23 @@ export default function MeterPage() {
           </span>
         </div>
         <p className="text-base text-[var(--ink-secondary)]">
-          Send your weekly borehole meter number on Friday.
+          Send your weekly borehole meter number on Friday. In-app OCR extraction
+          is currently simulated for demo verification.
         </p>
       </div>
+
+      {isLocalDemoMode && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-[#1D6FA5]/30 bg-[#1D6FA5]/8 px-4 py-3 text-sm text-[var(--ink-secondary)]">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1D6FA5] dark:text-[#2E93D6]" />
+          <span>
+            <strong className="font-semibold text-[var(--ink-primary)]">
+              Interactive Demo Mode (Local Only — sign in to save to Neon).
+            </strong>{" "}
+            Simulated meter readings update your local ledger without mutating
+            live database rows.
+          </span>
+        </div>
+      )}
 
       {/* Simple 1-Card Step-by-Step Form */}
       <section className="emblem-card p-5 sm:p-6 space-y-5 emblem-stage-enter">
@@ -159,7 +178,7 @@ export default function MeterPage() {
               {activeFarm.meterId}
             </p>
           </div>
-          <EmblemChip variant="emerald">Friday meter OCR (simulated)</EmblemChip>
+          <EmblemChip variant="gold">Simulated OCR (Demo)</EmblemChip>
         </div>
 
         {/* Large Numeric Reading Input */}
@@ -214,7 +233,7 @@ export default function MeterPage() {
             ) : (
               <ShieldCheck className="w-5 h-5 text-[#1D6FA5] dark:text-[#2E93D6] shrink-0" />
             )}
-            <span>Simulate Meter Reading</span>
+            <span>Simulate Meter Reading (Demo OCR)</span>
           </button>
         </div>
 
@@ -247,7 +266,7 @@ export default function MeterPage() {
                 <span className="text-base font-semibold text-[var(--ink-primary)]">
                   {log.dateLabel}
                 </span>
-                <EmblemChip variant="emerald">OCR simulated</EmblemChip>
+                <EmblemChip variant="gold">Simulated OCR</EmblemChip>
               </div>
               <p className="text-sm sm:text-base text-[var(--ink-secondary)] font-mono-tabular">
                 <strong className="text-[var(--ink-primary)]">

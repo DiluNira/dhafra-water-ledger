@@ -33,14 +33,15 @@ interface InitDbResponse {
 }
 
 export default function SetupPage() {
-  const { weather, createFarm } = useAppState();
+  const { authUser, weather, createFarm } = useAppState();
+  const isAdmin = authUser?.role === "admin";
 
   // Live health status
   const [healthStatus, setHealthStatus] = useState<HealthStatus>("checking");
   const [healthTimestamp, setHealthTimestamp] = useState<string | null>(null);
 
-  // 1-Click DB Init state
-  const [pin, setPin] = useState("4040");
+  // 1-Click DB Init state (never prefilled with any hardcoded secret or PIN)
+  const [adminSecret, setAdminSecret] = useState("");
   const [initLoading, setInitLoading] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
   const [initResult, setInitResult] = useState<InitDbResponse | null>(null);
@@ -108,16 +109,27 @@ export default function SetupPage() {
     setInitResult(null);
 
     try {
+      const trimmed = adminSecret.trim();
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (trimmed) {
+        headers.Authorization = `Bearer ${trimmed}`;
+      }
+
       const res = await fetch("/api/admin/init-db", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({ pin: pin.trim() }),
+        headers,
+        credentials: "include",
+        body: JSON.stringify(trimmed ? { secret: trimmed } : {}),
       });
 
       const data = (await res.json()) as InitDbResponse;
       if (!res.ok || !data.ok) {
-        setInitError(data.error || "Initialization failed. Check Admin PIN.");
+        setInitError(
+          data.error ||
+            "Initialization failed. Sign in as Admin or provide AUTH_SECRET."
+        );
         return;
       }
 
@@ -156,7 +168,6 @@ export default function SetupPage() {
 
     setPilotLoading(true);
     try {
-      // 1. Create the farm tagged with data_source: "real"
       const created = await createFarm({
         shortName: trimmedName,
         region: "Liwa, Al Dhafra",
@@ -171,7 +182,6 @@ export default function SetupPage() {
         return;
       }
 
-      // 2. Log the initial real meter reading for this farm (data_source: "real")
       const calc = calculateIrrigation({
         et0: weather.et0,
         palmCount: palmNum,
@@ -182,7 +192,7 @@ export default function SetupPage() {
       const meterRes = await fetch("/api/meter-readings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
+        credentials: "include",
         body: JSON.stringify({
           farmId: created.farm.id,
           meterId: created.farm.meterId,
@@ -302,28 +312,23 @@ export default function SetupPage() {
         <form onSubmit={handleInitDb} className="space-y-4">
           <div className="space-y-1.5">
             <label
-              htmlFor="setup-admin-pin"
+              htmlFor="setup-admin-secret"
               className="block text-sm font-semibold text-[var(--ink-primary)]"
             >
-              4-Digit Admin PIN{" "}
-              <span className="font-normal text-[var(--ink-muted)]">
-                (default: 4040)
-              </span>
+              {isAdmin
+                ? "AUTH_SECRET (optional — signed in as Admin)"
+                : "Admin AUTH_SECRET"}
             </label>
             <div className="relative">
               <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--ink-muted)]" />
               <input
-                id="setup-admin-pin"
+                id="setup-admin-secret"
                 type="password"
-                inputMode="numeric"
-                maxLength={6}
-                required
-                value={pin}
-                onChange={(e) =>
-                  setPin(e.target.value.replace(/\D/g, "").slice(0, 6))
-                }
-                placeholder="4040"
-                className="min-h-[54px] w-full rounded-xl border border-[var(--hairline)] bg-[var(--surface-subtle)] pl-11 pr-4 font-mono-tabular text-xl tracking-[0.35em] text-[var(--ink-primary)] focus:border-[#C4A47C] focus:outline-none"
+                required={!isAdmin}
+                value={adminSecret}
+                onChange={(e) => setAdminSecret(e.target.value)}
+                placeholder="Enter AUTH_SECRET"
+                className="min-h-[54px] w-full rounded-xl border border-[var(--hairline)] bg-[var(--surface-subtle)] pl-11 pr-4 font-mono-tabular text-base text-[var(--ink-primary)] focus:border-[#C4A47C] focus:outline-none"
               />
             </div>
           </div>

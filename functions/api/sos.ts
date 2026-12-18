@@ -1,3 +1,4 @@
+import { requireAuthOrBearer } from "../_lib/auth";
 import { LIWA_SPARE_MATCH } from "../../src/lib/farms";
 import {
   DataSource,
@@ -132,6 +133,13 @@ export async function onRequestGet(context: PagesContext) {
 
 export async function onRequestPost(context: PagesContext) {
   try {
+    const auth = await requireAuthOrBearer(context.request, context.env);
+    if (!auth) {
+      return Response.json(
+        { ok: false, error: "Authentication required." },
+        { status: 401, headers: CORS_HEADERS }
+      );
+    }
     const parsed = await parseJsonBody<CreateSosBody>(context.request);
     if (!parsed.ok) {
       return Response.json(
@@ -209,6 +217,13 @@ export async function onRequestPost(context: PagesContext) {
 
 export async function onRequestPatch(context: PagesContext) {
   try {
+    const auth = await requireAuthOrBearer(context.request, context.env);
+    if (!auth) {
+      return Response.json(
+        { ok: false, error: "Authentication required." },
+        { status: 401, headers: CORS_HEADERS }
+      );
+    }
     const parsed = await parseJsonBody<PatchSosBody>(context.request);
     if (!parsed.ok) {
       return Response.json(

@@ -5,10 +5,15 @@ export type DataSource = "real" | "test" | "simulated";
 export interface PagesEnv {
   DATABASE_URL?: string;
   AUTH_SECRET?: string;
+  INVITE_CODE?: string;
+  RESEND_API_KEY?: string;
+  RESEND_FROM_EMAIL?: string;
   WHATSAPP_VERIFY_TOKEN?: string;
   WHATSAPP_ACCESS_TOKEN?: string;
   WHATSAPP_TOKEN?: string;
   WHATSAPP_PHONE_NUMBER_ID?: string;
+  WHATSAPP_APP_SECRET?: string;
+  ADMIN_WHATSAPP_NUMBER?: string;
   [key: string]: string | undefined;
 }
 
@@ -26,18 +31,98 @@ export const VALID_DATA_SOURCES = new Set<DataSource>([
   "simulated",
 ]);
 
+export const DEFAULT_ADMIN_WHATSAPP = "+971500000000";
+export const DEFAULT_ADMIN_WHATSAPP_DISPLAY = "+971 50 000 0000";
+export const DEFAULT_ADMIN_WHATSAPP_WA_ID = "971500000000";
+
+export const PRODUCTION_ORIGIN = "https://dhafra-water-ledger.pages.dev";
+
+export const ALLOWED_CORS_ORIGINS = new Set<string>([
+  PRODUCTION_ORIGIN,
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+]);
+
+export function resolveAllowedCorsOrigin(request?: Request): string {
+  const originHeader = request?.headers.get("Origin")?.trim();
+  if (!originHeader) {
+    return PRODUCTION_ORIGIN;
+  }
+  try {
+    const parsedOrigin = new URL(originHeader).origin;
+    if (ALLOWED_CORS_ORIGINS.has(parsedOrigin)) {
+      return parsedOrigin;
+    }
+    if (request) {
+      const reqOrigin = new URL(request.url).origin;
+      if (parsedOrigin === reqOrigin) {
+        return parsedOrigin;
+      }
+    }
+  } catch {
+    // Fall through to production origin
+  }
+  return PRODUCTION_ORIGIN;
+}
+
 export function buildCorsHeaders(
   methods: string,
+  requestOrExtra?: Request | Record<string, string>,
   extra: Record<string, string> = {}
 ): Record<string, string> {
+  const isRequest =
+    typeof Request !== "undefined" && requestOrExtra instanceof Request;
+  const request = isRequest ? requestOrExtra : undefined;
+  const extraHeaders = isRequest
+    ? extra
+    : (requestOrExtra as Record<string, string> | undefined) ?? {};
+
   return {
-    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Origin": resolveAllowedCorsOrigin(request),
     "Access-Control-Allow-Methods": methods,
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Vary": "Origin",
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-store",
-    ...extra,
+    ...extraHeaders,
   };
+}
+
+export function getAdminWhatsAppConfig(env?: PagesEnv): {
+  number: string;
+  display: string;
+  waId: string;
+} {
+  const raw = env?.ADMIN_WHATSAPP_NUMBER?.trim();
+  if (!raw || raw.startsWith("your_")) {
+    return {
+      number: DEFAULT_ADMIN_WHATSAPP,
+      display: DEFAULT_ADMIN_WHATSAPP_DISPLAY,
+      waId: DEFAULT_ADMIN_WHATSAPP_WA_ID,
+    };
+  }
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length < 7) {
+    return {
+      number: DEFAULT_ADMIN_WHATSAPP,
+      display: DEFAULT_ADMIN_WHATSAPP_DISPLAY,
+      waId: DEFAULT_ADMIN_WHATSAPP_WA_ID,
+    };
+  }
+  return {
+    number: `+${digits}`,
+    display: raw,
+    waId: digits,
+  };
+}
+
+export function maskPhoneNumber(phone: string | null | undefined): string {
+  if (!phone) return "Protected (sign in to view)";
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length < 4) return "••••";
+  const last2 = digits.slice(-2);
+  const prefix = digits.startsWith("971") ? "+971" : `+${digits.slice(0, 2)}`;
+  return `${prefix} •• ••• ••${last2}`;
 }
 
 export function isConfiguredDatabaseUrl(url: string | undefined): url is string {
