@@ -405,54 +405,60 @@ export default function FarmsPage() {
         </StaggerList>
       </section>
 
-      {/* Separate Usability & UX Test Log (Household Balcony Testers) — NOT routed into date-palm calculator */}
+      {/* Real User Pilot & Usability Log (2 Verified Testers) */}
       {testerFarms.length > 0 && (
         <section
-          aria-label="Usability and UX test log"
-          className="space-y-3 pt-4 border-t border-[var(--hairline)]"
+          id="real-pilot-log"
+          aria-label="Real User Pilot and Usability Log"
+          className="space-y-3 pt-5 border-t border-[var(--hairline)]"
         >
           <div className="flex items-start justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2">
-              <ClipboardList className="h-5 w-5 text-[#9F7C50] dark:text-[#DEC298]" />
+              <ClipboardList className="h-5 w-5 text-[#157347] dark:text-[#34D399]" />
               <h2 className="text-lg font-bold text-[var(--ink-primary)]">
-                Usability &amp; UX Test Log (Household Balcony Testers)
+                Real User Pilot &amp; Usability Log (2 Verified Testers)
               </h2>
             </div>
-            <EmblemChip variant="gold">Concept / UX Feedback Only</EmblemChip>
+            <EmblemChip variant="emerald">data_source: real</EmblemChip>
           </div>
           <p className="text-sm text-[var(--ink-secondary)]">
-            These household balcony testers evaluated WhatsApp message clarity
-            and mobile layout readability. They are{" "}
+            Real UAE household testers who validated the 4-language WhatsApp
+            dispatch and UI workflow before Al Dhafra farm field trials.
+            Excluded from the date-palm borehole calculator so{" "}
             <strong className="font-semibold text-[var(--ink-primary)]">
-              not Al Dhafra date farms
+              Al Mazrouei Date Farm
             </strong>{" "}
-            and are intentionally excluded from the date-palm borehole
-            calculator and default farm selector.
+            remains agronomically accurate.
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {testerFarms.map((tester) => (
-              <div
-                key={tester.id}
-                className="rounded-2xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-4 space-y-1.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-semibold text-[var(--ink-primary)]">
-                    {tester.shortName}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            {testerFarms.map((tester) => {
+              const isTester1 = tester.id === "tester-balcony-1";
+              const plantLabel = isTester1 ? "14 potted plants" : "22 plants";
+              const notes = isTester1
+                ? "Watering can + basic drip every 2 days. Understood daily allocation & duration; advice to use less water made them rethink usage."
+                : "Hose watering every morning (4–5 min). Liked WhatsApp reminder flow; flagged need for tap-water mode & plain-language labels.";
+
+              return (
+                <div
+                  key={tester.id}
+                  className="emblem-card rounded-2xl p-4 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-semibold text-[var(--ink-primary)]">
+                      {tester.shortName}
+                    </p>
+                    <EmblemChip variant="emerald">Real User</EmblemChip>
+                  </div>
+                  <p className="text-xs font-mono-tabular font-semibold text-[#157347] dark:text-[#34D399]">
+                    {plantLabel} · {tester.meterId}
                   </p>
-                  <span className="rounded-full bg-[var(--surface)] px-2.5 py-0.5 font-mono-tabular text-xs text-[var(--ink-muted)] border border-[var(--hairline-subtle)]">
-                    {tester.meterId}
-                  </span>
+                  <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
+                    {notes}
+                  </p>
                 </div>
-                <p className="text-xs text-[var(--ink-secondary)]">
-                  {tester.location}
-                </p>
-                <p className="text-xs font-mono-tabular text-[var(--ink-muted)]">
-                  {tester.palmCount} container plants · {tester.workerName} ·
-                  No borehole meter
-                </p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

@@ -531,7 +531,21 @@ export default function OverviewPage() {
   return (
     <PageTransition className="space-y-6">
       {/* Top Hydrological Command Header + Segmented Farm Selector Pills */}
-      <section className="emblem-card rounded-3xl p-5 sm:p-6">
+      <section className="emblem-card instrument-crosshair rounded-3xl p-5 sm:p-6">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--hairline-subtle)] pb-2.5 font-mono-tabular text-[10px] tracking-widest uppercase text-[var(--ink-muted)]">
+          <span>
+            23.13°N · 53.78°E · LIWA AQUIFER ·{" "}
+            <span className={weather.source === "live" ? "text-[#157347] dark:text-[#34D399] font-semibold" : ""}>
+              {weather.source === "live" ? "OPEN-METEO LIVE" : "LIWA CLIMATOLOGY"}
+            </span>
+          </span>
+          <Link
+            href="/farms#real-pilot-log"
+            className="inline-flex items-center gap-1 rounded-full border border-[#157347]/35 bg-[#157347]/10 px-2.5 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-[#157347] hover:bg-[#157347]/15 dark:border-[#34D399]/35 dark:bg-[#34D399]/15 dark:text-[#34D399]"
+          >
+            <span>2 Real Pilot Testers · View Log →</span>
+          </Link>
+        </div>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-secondary)]">
@@ -819,6 +833,20 @@ export default function OverviewPage() {
             </div>
           </div>
 
+          {/* Compact 4-language worker script preview */}
+          <div className="rounded-xl border border-[var(--hairline-subtle)] bg-[var(--surface-subtle)] px-3 py-2 text-center font-mono-tabular text-[11px] text-[var(--ink-secondary)]">
+            <span className="font-arabic font-semibold text-[#14362B] dark:text-[#DEC298]" dir="rtl" lang="ur">اردو</span>
+            <span className="mx-1.5 text-[var(--ink-muted)]">·</span>
+            <span className="font-semibold text-[#14362B] dark:text-[#DEC298]" lang="hi">हिन्दी</span>
+            <span className="mx-1.5 text-[var(--ink-muted)]">·</span>
+            <span className="font-arabic font-semibold text-[#14362B] dark:text-[#DEC298]" dir="rtl" lang="ar">العربية</span>
+            <span className="mx-1.5 text-[var(--ink-muted)]">·</span>
+            <span className="font-semibold text-[#14362B] dark:text-[#DEC298]">EN</span>
+            <span className="ml-2 text-[10px] text-[var(--ink-muted)]">
+              — {calc.runtimeMinutes}m · {calc.grossLitresPerTree}L
+            </span>
+          </div>
+
           {/* Primary WhatsApp CTA */}
           <a
             href={dailyWhatsAppUrl}
@@ -1019,6 +1047,36 @@ export default function OverviewPage() {
               isDeficit={calc.peakSummerDeficitWarning}
             />
           </section>
+
+          {/* Compact Mechanical Borehole Meter Summary */}
+          <div className="emblem-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
+            <div className="min-w-0">
+              <p className="font-mono-tabular text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                Borehole Meter · {activeFarm.meterId}
+              </p>
+              <p className="text-xs text-[var(--ink-secondary)]">
+                Simulated weekly register reading (m³)
+              </p>
+            </div>
+            <Link href="/meter" className="inline-flex items-center gap-2 hover:opacity-90">
+              <span className="odometer-drum odometer-drum-sm" aria-label={`Meter reading ${activeFarm.baseRegisterM3.toFixed(1)} cubic metres`}>
+                {activeFarm.baseRegisterM3
+                  .toFixed(1)
+                  .padStart(7, "0")
+                  .replace(".", "")
+                  .split("")
+                  .map((digit, i, arr) => (
+                    <span
+                      key={i}
+                      className={`odometer-digit ${i === arr.length - 1 ? "odometer-digit-decimal" : ""}`}
+                    >
+                      {digit}
+                    </span>
+                  ))}
+              </span>
+              <span className="font-mono-tabular text-xs font-semibold text-[var(--ink-secondary)]">m³</span>
+            </Link>
+          </div>
 
           {/* 4. Compact Borehole Pump Energy ROI (AED/month) + EAD/ADAFSA Zero-Hardware MRV */}
           <section

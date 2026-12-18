@@ -28,6 +28,18 @@ VALUES
     'Al Mansoori Oasis Grove — Madinat Zayed', 'Al Mansoori Grove',
     'Madinat Zayed, Al Dhafra', 420, 'bubbler', 'medium', 'hi',
     'Demo Worker 2', '+971 50 000 0001', 'DEMO-METER-02', '+971 50 000 0000', 'simulated'
+  ),
+  (
+    'tester-balcony-1', 'tester-balcony-1',
+    'Household balcony garden - Tester 1 (14 pots) (Real User)', 'Balcony Garden — Tester 1',
+    'UAE household balcony (not a farm; water salinity not measured)', 14, 'drip', 'low', 'en',
+    'Household tester 1', '+971 50 000 0002', 'NO-METER-T1', '+971 50 000 0000', 'real'
+  ),
+  (
+    'tester-balcony-2', 'tester-balcony-2',
+    'Household balcony garden - Tester 2 (22 plants) (Real User)', 'Balcony Garden — Tester 2',
+    'UAE household balcony (not a farm; water salinity not measured)', 22, 'flood', 'low', 'en',
+    'Household tester 2', '+971 50 000 0003', 'NO-METER-T2', '+971 50 000 0000', 'real'
   )
 ON CONFLICT (id) DO UPDATE SET
   slug = EXCLUDED.slug,

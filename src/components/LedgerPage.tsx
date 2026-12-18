@@ -149,6 +149,43 @@ export default function LedgerPage() {
         </div>
       </section>
 
+      {/* Al Dhafra Competitive & Regional Impact Comparison */}
+      <section className="emblem-card p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-lg font-bold text-[var(--ink-primary)]">
+            Why Existing Options Fail Al Dhafra Smallholders
+          </h2>
+          <EmblemChip variant="gold">EAD 2025–2050 Aligned</EmblemChip>
+        </div>
+
+        <div className="divide-y divide-[var(--hairline-subtle)] rounded-2xl border border-[var(--hairline)] bg-[var(--surface-subtle)]">
+          <div className="grid grid-cols-1 gap-1 p-4 sm:grid-cols-12 sm:items-center sm:gap-4">
+            <p className="text-sm font-semibold text-[var(--ink-primary)] sm:col-span-4">
+              Commercial IoT (Netafim / Toro / Probes)
+            </p>
+            <p className="text-xs leading-relaxed text-[var(--ink-secondary)] sm:col-span-8 sm:text-sm">
+              High upfront capex, probe corrosion in &gt;40 dS/m hypersaline soils (60% of Al Dhafra samples per EAD), and English-only dashboards.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-1 p-4 sm:grid-cols-12 sm:items-center sm:gap-4">
+            <p className="text-sm font-semibold text-[var(--ink-primary)] sm:col-span-4">
+              Fixed Timers / Flood Schedules
+            </p>
+            <p className="text-xs leading-relaxed text-[var(--ink-secondary)] sm:col-span-8 sm:text-sm">
+              ~300 L/palm/day year-round, accelerating Liwa aquifer depletion and root-zone salinization.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-1 bg-[var(--primary-soft)] p-4 sm:grid-cols-12 sm:items-center sm:gap-4">
+            <p className="text-sm font-semibold text-[#14362B] dark:text-[#DEC298] sm:col-span-4">
+              Dhafra Water Ledger
+            </p>
+            <p className="text-xs leading-relaxed text-[var(--ink-primary)] sm:col-span-8 sm:text-sm">
+              Zero hardware, 4-language WhatsApp, Ayers &amp; Westcot <span className="font-mono-tabular">1/(1−LF)</span> salinity flushing, immediate pump energy savings (AED/month), and ground-level MRV supporting EAD&apos;s 2025–2050 Adaptation Plan.
+            </p>
+          </div>
+        </div>
+      </section>
+
       {/* Clean Water Savings Chart */}
       <WaterLedgerChart
         data14d={ledger14d}

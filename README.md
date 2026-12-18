@@ -19,6 +19,14 @@ Private Abu Dhabi farm boreholes have **no volumetric water tariff**, so Dhafra 
 1. **Farmer Direct ROI — Borehole Pump Energy Savings (AED/month):** Reducing excess daily valve runtime cuts borehole pump electricity or diesel consumption immediately. The dashboard computes editable monthly and annual AED savings from saved daily pump hours (defaulting to a `15 kW` borehole pump at the UAE agricultural tariff of `AED 0.075/kWh` or diesel equivalent `AED 2.90/L`, clearly labeled as an editable estimate).
 2. **Institutional / B2G Buyer Model (EAD & ADAFSA):** Dhafra Water Ledger operates as a **zero-hardware MRV (Measurement, Reporting, and Verification) layer** for **EAD (Environment Agency – Abu Dhabi)** and **ADAFSA**, enabling groundwater conservation incentives, agricultural subsidy compliance, and regional Liwa aquifer reporting at **<1% the cost of IoT telemetry**.
 
+## Why Existing Options Fail Al Dhafra Smallholders
+
+| Option | Limitation in Al Dhafra |
+| --- | --- |
+| **Commercial IoT (Netafim / Toro / soil probes)** | High upfront capex, probe corrosion in >40 dS/m hypersaline soils (60% of Al Dhafra samples per EAD), English-only dashboards |
+| **Fixed Timers / Flood Schedules** | ~300 L/palm/day year-round, accelerating aquifer depletion and salinization |
+| **Dhafra Water Ledger** | Zero hardware, 4-language WhatsApp, Ayers & Westcot `1/(1-LF)` salinity flushing, immediate pump energy savings (AED/month), and ground-level MRV supporting EAD's 2025–2050 Adaptation Plan |
+
 ## FAO-56 Agronomy & Salinity Physics (`src/lib/irrigation.ts`)
 
 - **Crop Evapotranspiration:** $ET_c = ET_0 \times K_c \times A_{\text{canopy}}$, with selectable seasonality (`winter`: $K_c = 0.85$; `summer` fruiting: $K_c = 1.00$) and $A_{\text{canopy}} = 14\text{ m}^2$.

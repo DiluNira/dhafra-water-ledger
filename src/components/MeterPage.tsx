@@ -181,6 +181,42 @@ export default function MeterPage() {
           <EmblemChip variant="gold">Simulated OCR (Demo)</EmblemChip>
         </div>
 
+        {/* Mechanical Borehole Water-Meter Odometer Drum (decimal digit in terracotta) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-4">
+          <div>
+            <p className="font-mono-tabular text-[10px] font-semibold uppercase tracking-widest text-[var(--ink-muted)]">
+              Mechanical Register
+            </p>
+            <p className="text-xs text-[var(--ink-secondary)]">
+              Red decimal cell mirrors UAE borehole meters
+            </p>
+          </div>
+          <div className="inline-flex items-center gap-2">
+            <div
+              className="odometer-drum"
+              role="img"
+              aria-label={`Odometer reading ${validReg.toFixed(1)} cubic metres`}
+            >
+              {validReg
+                .toFixed(1)
+                .padStart(7, "0")
+                .replace(".", "")
+                .split("")
+                .map((digit, i, arr) => (
+                  <span
+                    key={i}
+                    className={`odometer-digit ${i === arr.length - 1 ? "odometer-digit-decimal" : ""}`}
+                  >
+                    {digit}
+                  </span>
+                ))}
+            </div>
+            <span className="font-mono-tabular text-sm font-bold text-[var(--ink-secondary)]">
+              m³
+            </span>
+          </div>
+        </div>
+
         {/* Large Numeric Reading Input */}
         <div className="space-y-2">
           <label
