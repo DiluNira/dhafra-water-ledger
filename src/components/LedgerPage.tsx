@@ -47,8 +47,7 @@ export default function LedgerPage() {
           </span>
         </div>
         <p className="text-base text-[var(--ink-secondary)]">
-          {activeFarm.shortName} · {palmCount.toLocaleString()} palms · FAO-56
-          1/(1−LF) leaching model
+          {activeFarm.shortName} · {palmCount.toLocaleString()} palms · Daily water plan with extra water to flush salt
         </p>
       </div>
 
@@ -173,12 +172,11 @@ export default function LedgerPage() {
               <Building2 className="h-4 w-4 text-[#1D6FA5] dark:text-[#2E93D6]" />
               <span>EAD &amp; ADAFSA MRV Export</span>
             </span>
-            <EmblemChip variant="water">&lt;1% IoT Cost</EmblemChip>
+            <EmblemChip variant="water">Low-Cost Estimate</EmblemChip>
           </div>
           <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
             Structured 30-day FAO-56 schedules + Friday WhatsApp meter-photo
-            audits provide zero-hardware groundwater conservation verification
-            for Abu Dhabi agricultural subsidies and regional aquifer reporting.
+            audits could provide zero-hardware groundwater conservation verification — proposed: could support EAD conservation incentives and ADAFSA reporting.
           </p>
         </div>
       </section>
@@ -189,7 +187,7 @@ export default function LedgerPage() {
           <h2 className="text-lg font-bold text-[var(--ink-primary)]">
             Why Existing Options Fail Al Dhafra Smallholders
           </h2>
-          <EmblemChip variant="gold">EAD 2025–2050 Aligned</EmblemChip>
+          <EmblemChip variant="gold">Targets EAD 2025–2050 plan</EmblemChip>
         </div>
 
         <div className="divide-y divide-[var(--hairline-subtle)] rounded-2xl border border-[var(--hairline)] bg-[var(--surface-subtle)]">
@@ -214,7 +212,7 @@ export default function LedgerPage() {
               Dhafra Water Ledger
             </p>
             <p className="text-xs leading-relaxed text-[var(--ink-primary)] sm:col-span-8 sm:text-sm">
-              Zero hardware, 4-language WhatsApp, Ayers &amp; Westcot <span className="font-mono-tabular">1/(1−LF)</span> salinity flushing, immediate pump energy savings (AED/yr), and ground-level MRV supporting EAD&apos;s 2025–2050 Adaptation Plan.
+              Zero hardware, 4-language WhatsApp, extra water to flush salt (skip for tap water), immediate pump energy savings (AED/yr), and proposed ground-level MRV that could support EAD&apos;s 2025–2050 Adaptation Plan.
             </p>
           </div>
         </div>

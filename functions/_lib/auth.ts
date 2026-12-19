@@ -13,6 +13,7 @@ export interface SessionUser {
   phone: string | null;
   email: string | null;
   role: UserRole;
+  farmId?: string | null;
 }
 
 interface SessionPayload extends SessionUser {
@@ -222,6 +223,7 @@ export async function signSessionToken(
     phone: user.phone,
     email: user.email,
     role: user.role,
+    farmId: user.farmId ?? null,
     iat: now,
     exp: now + SESSION_TTL_SECONDS,
   };
@@ -289,6 +291,7 @@ export async function verifySessionToken(
       phone: typeof parsed.phone === "string" ? parsed.phone : null,
       email: typeof parsed.email === "string" ? parsed.email : null,
       role,
+      farmId: typeof parsed.farmId === "string" ? parsed.farmId : null,
     };
   } catch {
     return null;
@@ -383,11 +386,37 @@ export function buildClearSessionCookie(): string {
 
 export const DEMO_ADMIN_USER: SessionUser = {
   id: "user-admin-dhafra",
-  name: "Dhafra Admin",
+  name: "Super Admin (Platform Owner)",
   phone: DEFAULT_ADMIN_WHATSAPP,
   email: "admin@dhafra.ae",
   role: "admin",
+  farmId: null,
 };
+
+export const DEMO_MULTI_TENANT_USERS: Array<SessionUser & { passwordHash: string }> = [
+  {
+    ...DEMO_ADMIN_USER,
+    passwordHash: "pbkdf2_sha256$100000$6468616672613230323664656d6f3031$a918132a592608b90d9797475c9b24ac96b8c2ca07daafad3012fe52b9016cd0",
+  },
+  {
+    id: "user-owner-mazrouei",
+    name: "Al Mazrouei Farm Owner",
+    phone: "+971501112201",
+    email: "almazrouei@dhafra.ae",
+    role: "owner",
+    farmId: "al-mazrouei",
+    passwordHash: "pbkdf2_sha256$100000$6468616672613230323664656d6f3031$a918132a592608b90d9797475c9b24ac96b8c2ca07daafad3012fe52b9016cd0",
+  },
+  {
+    id: "user-owner-mansoori",
+    name: "Al Mansoori Farm Owner",
+    phone: "+971501112202",
+    email: "almansoori@dhafra.ae",
+    role: "owner",
+    farmId: "al-mansoori",
+    passwordHash: "pbkdf2_sha256$100000$6468616672613230323664656d6f3031$a918132a592608b90d9797475c9b24ac96b8c2ca07daafad3012fe52b9016cd0",
+  },
+];
 
 export function getDemoAdminUser(env?: PagesEnv): SessionUser {
   const adminWa = getAdminWhatsAppConfig(env);

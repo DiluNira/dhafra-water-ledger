@@ -36,6 +36,7 @@ const MODE_OPTIONS: { id: IrrigationMode; label: string; eff: string }[] = [
   { id: "drip", label: "Drip", eff: "85%" },
   { id: "bubbler", label: "Bubbler", eff: "75%" },
   { id: "flood", label: "Flood", eff: "60%" },
+  { id: "hose", label: "Hose", eff: "L/min" },
 ];
 
 const SALINITY_OPTIONS: {
@@ -44,9 +45,10 @@ const SALINITY_OPTIONS: {
   flush: string;
   plainLabel: string;
 }[] = [
-  { id: "low", label: "Low", flush: "+15% flush", plainLabel: "Low Salinity · Light Flush" },
-  { id: "medium", label: "Med", flush: "+30% flush", plainLabel: "Medium Salinity · +Salt Flush" },
-  { id: "high", label: "High", flush: "+40% flush", plainLabel: "High Salinity · +Salt Flush" },
+  { id: "tap", label: "Tap water", flush: "No flush", plainLabel: "Tap water · No salt flush" },
+  { id: "low", label: "Low", flush: "+15% salt flush", plainLabel: "Low salt · +15% extra water to flush salt" },
+  { id: "medium", label: "Med", flush: "+30% salt flush", plainLabel: "Medium salt · +30% extra water to flush salt" },
+  { id: "high", label: "High", flush: "+40% salt flush", plainLabel: "High salt · +40% extra water to flush salt" },
 ];
 
 const SEASON_OPTIONS: { id: SeasonMode; label: string }[] = [
@@ -256,6 +258,7 @@ function WaterAllocationGauge({
 export default function OverviewPage() {
   const {
     weather,
+    authUser,
     operationalFarms,
     testerFarms,
     activeFarm,
@@ -263,6 +266,7 @@ export default function OverviewPage() {
     mode,
     salinity,
     season,
+    hoseLitresPerMin,
     pumpKw,
     energySource,
     pumpSavings,
@@ -384,9 +388,18 @@ export default function OverviewPage() {
               {palmCount.toLocaleString()} palms
             </span>
           </div>
-          <p className="font-mono-tabular text-xs text-[var(--ink-secondary)]">
-            {activeFarm.location} · {weather.tempMax.toFixed(1)}°C
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {authUser && (
+              <span className="rounded-full border border-[#14362B]/30 bg-[#14362B]/10 px-2.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-[#14362B] dark:border-[#DEC298]/40 dark:bg-[#DEC298]/15 dark:text-[#DEC298]">
+                {authUser.role === "admin"
+                  ? "Super Admin · All Farms"
+                  : `Owner · ${activeFarm.shortName}`}
+              </span>
+            )}
+            <p className="font-mono-tabular text-xs text-[var(--ink-secondary)]">
+              {activeFarm.location} · {weather.tempMax.toFixed(1)}°C
+            </p>
+          </div>
         </div>
 
         {/* Underline Farm Selector + 2 Real Pilot Testers Pill */}
@@ -432,7 +445,7 @@ export default function OverviewPage() {
             className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#157347]/40 bg-[#157347]/10 px-3 py-1 font-mono-tabular text-[11px] font-semibold text-[#157347] transition-colors hover:bg-[#157347]/15 dark:border-[#34D399]/40 dark:bg-[#34D399]/15 dark:text-[#34D399]"
           >
             <ClipboardList className="h-3.5 w-3.5" />
-            <span>{Math.max(2, testerFarms.length)} Real Pilot Testers</span>
+            <span>{Math.max(2, testerFarms.length)} Outside Testers</span>
           </button>
         </div>
       </header>
@@ -491,7 +504,7 @@ export default function OverviewPage() {
                 <div
                   role="radiogroup"
                   aria-label="Delivery mode"
-                  className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#07130F]/80 p-1 ring-1 ring-[#D9BA8C]/20"
+                  className="grid grid-cols-4 gap-1 rounded-xl bg-[#07130F]/80 p-1 ring-1 ring-[#D9BA8C]/20"
                 >
                   {MODE_OPTIONS.map((opt) => {
                     const active = mode === opt.id;
@@ -523,12 +536,65 @@ export default function OverviewPage() {
                     );
                   })}
                 </div>
+
+                {mode === "hose" && (
+                  <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#38A3E0]/35 bg-[#07130F]/90 px-3 py-2 text-xs text-[#F5F2EA]">
+                    <label
+                      htmlFor="hose-lpm-input"
+                      className="font-mono-tabular text-[10px] uppercase tracking-wider text-[#B6C7BF]"
+                    >
+                      Hose flow (L/min)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="hose-lpm-input"
+                        type="number"
+                        min={1}
+                        max={60}
+                        value={hoseLitresPerMin}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v) && v >= 1 && v <= 60) {
+                            updateParams({ hoseLitresPerMin: v });
+                          }
+                        }}
+                        className="w-16 rounded-md border border-[#D9BA8C]/40 bg-[#0F241D] px-2 py-1 text-right font-mono-tabular text-xs font-semibold text-[#F5F2EA]"
+                      />
+                      <span className="font-mono-tabular text-[10px] text-[#38A3E0]">
+                        {calc.runtimeMinutes} min ≈ {calc.runtimeMinutes * hoseLitresPerMin} L
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#D9BA8C]/20 bg-[#07130F]/65 px-3 py-1.5">
+                  <label
+                    htmlFor="console-plant-count"
+                    className="font-mono-tabular text-[10px] uppercase tracking-wider text-[#B6C7BF]"
+                  >
+                    Plants / Palms (min 1)
+                  </label>
+                  <input
+                    id="console-plant-count"
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={palmCount}
+                    onChange={(e) => {
+                      const v = Number.parseInt(e.target.value, 10);
+                      if (Number.isFinite(v) && v >= 1 && v <= 10000) {
+                        updateParams({ palmCount: v });
+                      }
+                    }}
+                    className="w-20 rounded-md border border-[#D9BA8C]/35 bg-[#0F241D] px-2 py-1 text-right font-mono-tabular text-xs font-semibold text-[#F5F2EA]"
+                  />
+                </div>
               </div>
 
-              {/* Groundwater Salinity */}
+              {/* Water Saltiness */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between font-mono-tabular text-[10px] uppercase tracking-wider text-[#B6C7BF]">
-                  <span>Groundwater Salinity</span>
+                  <span>Water Saltiness</span>
                   <span className="text-[#38A3E0]">
                     {salinityPlainLabel}
                   </span>
@@ -536,7 +602,7 @@ export default function OverviewPage() {
                 <div
                   role="radiogroup"
                   aria-label="Groundwater salinity"
-                  className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#07130F]/80 p-1 ring-1 ring-[#D9BA8C]/20"
+                  className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#07130F]/80 p-1 ring-1 ring-[#D9BA8C]/20 sm:grid-cols-4"
                 >
                   {SALINITY_OPTIONS.map((opt) => {
                     const active = salinity === opt.id;
@@ -774,8 +840,7 @@ export default function OverviewPage() {
                           Ayers &amp; Westcot
                         </span>
                         <span className="font-semibold text-[var(--ink-primary)]">
-                          1/(1−{calc.salinityConfig.leachingFraction.toFixed(2)}) · LF{" "}
-                          {calc.salinityConfig.leachingPct}%
+                          {salinity === "tap" ? "Tap water (no extra salt flush)" : `+${calc.salinityConfig.leachingPct}% extra water to flush salt (1/(1−${calc.salinityConfig.leachingFraction.toFixed(2)}))`}
                         </span>
                       </div>
                       <div>
@@ -900,7 +965,7 @@ export default function OverviewPage() {
                   Zero IoT
                 </p>
                 <p className="mt-0.5 text-[11px] text-[var(--ink-secondary)]">
-                  &lt;1% sensor cost · Friday meter audits
+                  Low-cost estimate (no sensors) · Friday meter audits
                 </p>
               </div>
             </div>
@@ -1023,7 +1088,7 @@ export default function OverviewPage() {
                       data_source: real · Verified UAE Usability Log
                     </p>
                     <h2 className="mt-0.5 font-editorial text-xl font-bold text-[var(--ink-primary)]">
-                      Real User Pilot &amp; Usability Log (2 Testers)
+                      Outside Tester Log (2 Testers)
                     </h2>
                   </div>
                   <button
@@ -1037,11 +1102,10 @@ export default function OverviewPage() {
                 </div>
 
                 <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
-                  Real UAE household testers who validated the 4-language
-                  WhatsApp dispatch and UI workflow before Al Dhafra farm field
-                  trials. Kept separate from the date-palm borehole calculator
-                  so <strong>Al Mazrouei Date Farm</strong> stays agronomically
-                  accurate.
+                  Two household gardeners outside our team tried the web demo.
+                  They are not date farmers, and no Al Dhafra field trials have
+                  been done yet. Their entries are kept out of the date-palm
+                  calculator.
                 </p>
 
                 <div className="space-y-2.5">

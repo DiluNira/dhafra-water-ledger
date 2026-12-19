@@ -246,6 +246,53 @@ export default function LoginPage() {
             </button>
           </div>
 
+
+          {/* Quick Multi-Tenant Demo Account Switcher */}
+          <div className="rounded-2xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-3.5 space-y-2.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              Demo Accounts (1-Tap Fill · Multi-Tenant)
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {[
+                {
+                  label: "Super Admin",
+                  sub: "All farms",
+                  email: "admin@dhafra.ae",
+                },
+                {
+                  label: "Al Mazrouei",
+                  sub: "Farm owner",
+                  email: "almazrouei@dhafra.ae",
+                },
+                {
+                  label: "Al Mansoori",
+                  sub: "Farm owner",
+                  email: "almansoori@dhafra.ae",
+                },
+              ].map((acct) => (
+                <button
+                  key={acct.email}
+                  type="button"
+                  onClick={() => {
+                    setAuthMode("signin");
+                    setTab("email");
+                    setEmail(acct.email);
+                    setPassword("Dhafra2026!");
+                    setError(null);
+                  }}
+                  className="rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-3 py-2 text-left transition-colors hover:border-[#C4A47C]"
+                >
+                  <span className="block text-xs font-semibold text-[var(--ink-primary)]">
+                    {acct.label}
+                  </span>
+                  <span className="block text-[10px] text-[var(--ink-muted)]">
+                    {acct.sub}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
           <form onSubmit={handleSubmit} className="space-y-4">
             {authMode === "register" && (
               <div className="space-y-1.5">

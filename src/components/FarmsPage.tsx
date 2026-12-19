@@ -29,6 +29,7 @@ import {
 
 export default function FarmsPage() {
   const {
+    authUser,
     operationalFarms,
     testerFarms,
     activeFarm,
@@ -165,6 +166,19 @@ export default function FarmsPage() {
         </div>
       )}
 
+      {authUser && (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#14362B]/25 bg-[#14362B]/8 px-4 py-2.5 text-xs font-medium text-[#14362B] dark:border-[#DEC298]/30 dark:bg-[#DEC298]/10 dark:text-[#DEC298]">
+          <span>
+            {authUser.role === "admin"
+              ? `Super Admin (${authUser.email || authUser.name}) — viewing and managing all farms.`
+              : `Signed in as ${authUser.name} — scoped to your farm account.`}
+          </span>
+          <Link href="/login" className="font-semibold underline">
+            Switch Account
+          </Link>
+        </div>
+      )}
+
       {isLocalDemoMode && (
         <div className="flex items-start gap-2.5 rounded-2xl border border-[#1D6FA5]/30 bg-[#1D6FA5]/8 px-4 py-3 text-sm text-[var(--ink-secondary)]">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1D6FA5] dark:text-[#2E93D6]" />
@@ -199,7 +213,20 @@ export default function FarmsPage() {
             <h2 className="text-lg font-bold text-[var(--ink-primary)]">
               Register New Date Farm
             </h2>
-            {isLocalDemoMode && (
+            {authUser && (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#14362B]/25 bg-[#14362B]/8 px-4 py-2.5 text-xs font-medium text-[#14362B] dark:border-[#DEC298]/30 dark:bg-[#DEC298]/10 dark:text-[#DEC298]">
+          <span>
+            {authUser.role === "admin"
+              ? `Super Admin (${authUser.email || authUser.name}) — viewing and managing all farms.`
+              : `Signed in as ${authUser.name} — scoped to your farm account.`}
+          </span>
+          <Link href="/login" className="font-semibold underline">
+            Switch Account
+          </Link>
+        </div>
+      )}
+
+      {isLocalDemoMode && (
               <EmblemChip variant="water">Local Demo Only</EmblemChip>
             )}
           </div>
@@ -241,7 +268,7 @@ export default function FarmsPage() {
                 htmlFor="new-farm-palms"
                 className="block text-sm font-semibold text-[var(--ink-primary)]"
               >
-                Palm Count
+                Plants / Palms (min 1)
               </label>
               <input
                 id="new-farm-palms"
@@ -270,6 +297,7 @@ export default function FarmsPage() {
                 <option value="drip">Drip</option>
                 <option value="bubbler">Bubbler</option>
                 <option value="flood">Flood</option>
+                <option value="hose">Garden Hose (L/min)</option>
               </select>
             </div>
             <div className="space-y-1">
@@ -277,7 +305,7 @@ export default function FarmsPage() {
                 htmlFor="new-farm-salinity"
                 className="block text-sm font-semibold text-[var(--ink-primary)]"
               >
-                Groundwater Salinity
+                Water Saltiness
               </label>
               <select
                 id="new-farm-salinity"
@@ -285,9 +313,10 @@ export default function FarmsPage() {
                 onChange={(e) => setSalinity(e.target.value as SalinityTier)}
                 className="w-full min-h-[48px] px-3.5 text-base rounded-xl bg-[var(--surface-subtle)] border border-[var(--hairline)] text-[var(--ink-primary)]"
               >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
+                <option value="tap">Tap water (no salt flush)</option>
+                <option value="low">Low (+15% extra water to flush salt)</option>
+                <option value="medium">Medium (+30% extra water to flush salt)</option>
+                <option value="high">High (+40% extra water to flush salt)</option>
               </select>
             </div>
             <div className="space-y-1">
@@ -361,7 +390,7 @@ export default function FarmsPage() {
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
                       {farm.dataSource === "real" ? (
-                        <EmblemChip variant="emerald">Real Farm</EmblemChip>
+                        <EmblemChip variant="emerald">Real Tester</EmblemChip>
                       ) : (
                         <EmblemChip variant="water">Simulated</EmblemChip>
                       )}
@@ -416,19 +445,15 @@ export default function FarmsPage() {
             <div className="flex items-center gap-2">
               <ClipboardList className="h-5 w-5 text-[#157347] dark:text-[#34D399]" />
               <h2 className="text-lg font-bold text-[var(--ink-primary)]">
-                Real User Pilot &amp; Usability Log (2 Verified Testers)
+                Outside Tester Log (2 Testers)
               </h2>
             </div>
             <EmblemChip variant="emerald">data_source: real</EmblemChip>
           </div>
           <p className="text-sm text-[var(--ink-secondary)]">
-            Real UAE household testers who validated the 4-language WhatsApp
-            dispatch and UI workflow before Al Dhafra farm field trials.
-            Excluded from the date-palm borehole calculator so{" "}
-            <strong className="font-semibold text-[var(--ink-primary)]">
-              Al Mazrouei Date Farm
-            </strong>{" "}
-            remains agronomically accurate.
+            Two household gardeners outside our team tried the web demo. They
+            are not date farmers, and no Al Dhafra field trials have been done
+            yet. Their entries are kept out of the date-palm calculator.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -448,7 +473,7 @@ export default function FarmsPage() {
                     <p className="font-semibold text-[var(--ink-primary)]">
                       {tester.shortName}
                     </p>
-                    <EmblemChip variant="emerald">Real User</EmblemChip>
+                    <EmblemChip variant="emerald">Real Tester</EmblemChip>
                   </div>
                   <p className="text-xs font-mono-tabular font-semibold text-[#157347] dark:text-[#34D399]">
                     {plantLabel} · {tester.meterId}

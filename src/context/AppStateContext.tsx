@@ -50,6 +50,7 @@ export interface AuthUser {
   phone: string | null;
   email: string | null;
   role: "admin" | "owner" | "worker";
+  farmId?: string | null;
 }
 
 export interface CreateFarmInput {
@@ -109,6 +110,7 @@ interface PersistedAppState {
   salinity: SalinityTier;
   season: SeasonMode;
   emitterFlowLphPerTree: number | null;
+  hoseLitresPerMin: number;
   pumpKw: number;
   energySource: PumpEnergySource;
   electricTariffAed: number;
@@ -151,6 +153,7 @@ interface AppStateContextValue {
   salinity: SalinityTier;
   season: SeasonMode;
   emitterFlowLphPerTree: number | null;
+  hoseLitresPerMin: number;
   pumpKw: number;
   energySource: PumpEnergySource;
   electricTariffAed: number;
@@ -179,6 +182,7 @@ interface AppStateContextValue {
       salinity: SalinityTier;
       season: SeasonMode;
       emitterFlowLphPerTree: number | null;
+      hoseLitresPerMin: number;
       pumpKw: number;
       energySource: PumpEnergySource;
       electricTariffAed: number;
@@ -299,6 +303,7 @@ function buildDefaultState(): PersistedAppState {
     salinity: defaultFarm.salinity,
     season: "winter",
     emitterFlowLphPerTree: null,
+    hoseLitresPerMin: 10,
     pumpKw: DEFAULT_PUMP_KW,
     energySource: "electric",
     electricTariffAed: DEFAULT_UAE_AGRI_TARIFF_AED,
@@ -658,10 +663,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   }, [state, hydrated]);
 
-  const operationalFarms = useMemo(
-    () => farms.filter((f) => !isHouseholdTesterFarm(f)),
-    [farms]
-  );
+  const operationalFarms = useMemo(() => {
+    const ops = farms.filter((f) => !isHouseholdTesterFarm(f));
+    if (authUser && authUser.role !== "admin" && authUser.farmId) {
+      const scoped = ops.filter(
+        (f) => f.id === authUser.farmId || f.dataSource === "real"
+      );
+      if (scoped.length > 0) return scoped;
+    }
+    return ops;
+  }, [farms, authUser]);
 
   const testerFarms = useMemo(
     () => farms.filter((f) => isHouseholdTesterFarm(f)),
@@ -682,6 +693,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         salinity: state.salinity,
         season: state.season,
         emitterFlowLphPerTree: state.emitterFlowLphPerTree,
+      hoseLitresPerMin: state.hoseLitresPerMin ?? 10,
       }),
     [
       weather.et0,
@@ -755,6 +767,39 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     state.ocrBonusLitres > 0
       ? Math.min(84, activeFarm.baseSavedPct + 1)
       : activeFarm.baseSavedPct;
+
+  useEffect(() => {
+    if (!authUser) return;
+    let cancelled = false;
+    fetch("/api/farms", { credentials: "include", cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { farms?: ApiFarmRow[] } | null) => {
+        if (cancelled || !data?.farms?.length) return;
+        const mapped = data.farms.map(mapApiFarmToProfile);
+        setFarms((prev) => {
+          if (authUser.role !== "admin") {
+            const testers = prev.filter((f) => isHouseholdTesterFarm(f));
+            return [...mapped, ...testers];
+          }
+          return mapped;
+        });
+        const firstOp = mapped.find((f) => !isHouseholdTesterFarm(f));
+        if (firstOp && authUser.role !== "admin") {
+          setState((prev) => ({
+            ...prev,
+            selectedFarmId: firstOp.id,
+            palmCount: firstOp.palmCount,
+            mode: firstOp.mode,
+            salinity: firstOp.salinity,
+            language: firstOp.language,
+          }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authUser]);
 
   const selectFarm = useCallback(
     (farmId: string) => {
@@ -1191,6 +1236,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       salinity: state.salinity,
       season: state.season,
       emitterFlowLphPerTree: state.emitterFlowLphPerTree,
+      hoseLitresPerMin: state.hoseLitresPerMin ?? 10,
       pumpKw: state.pumpKw,
       energySource: state.energySource,
       electricTariffAed: state.electricTariffAed,

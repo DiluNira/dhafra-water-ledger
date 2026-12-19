@@ -20,8 +20,8 @@ import {
   sanitizeText,
 } from "../_lib/db";
 
-const VALID_MODES = new Set<IrrigationMode>(["drip", "bubbler", "flood"]);
-const VALID_SALINITIES = new Set<SalinityTier>(["low", "medium", "high"]);
+const VALID_MODES = new Set<IrrigationMode>(["drip", "bubbler", "flood", "hose"]);
+const VALID_SALINITIES = new Set<SalinityTier>(["tap", "low", "medium", "high"]);
 const VALID_LANGUAGES = new Set<WorkerLanguage>(["ur", "hi", "ar", "en"]);
 
 interface FarmApiRecord {
@@ -39,6 +39,7 @@ interface FarmApiRecord {
   meter_id: string;
   admin_whatsapp: string;
   data_source: DataSource;
+  owner_user_id?: string | null;
   created_at: string;
 }
 
@@ -134,24 +135,53 @@ export async function onRequestGet(context: PagesContext) {
     const sql = getSql(context.env);
 
     if (sql) {
-      const rows = (dataSourceParam
-        ? await sql`
-            SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
-                   language, worker_name, worker_phone, meter_id, admin_whatsapp,
-                   data_source, created_at
-            FROM farms
-            WHERE data_source = ${dataSourceParam}
-            ORDER BY created_at ASC
-          `
-        : await sql`
-            SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
-                   language, worker_name, worker_phone, meter_id, admin_whatsapp,
-                   data_source, created_at
-            FROM farms
-            ORDER BY created_at ASC
-          `) as FarmApiRecord[];
+      let rows: FarmApiRecord[];
+      try {
+        rows = (dataSourceParam
+          ? await sql`
+              SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
+                     language, worker_name, worker_phone, meter_id, admin_whatsapp,
+                     data_source, owner_user_id, created_at
+              FROM farms
+              WHERE data_source = ${dataSourceParam}
+              ORDER BY created_at ASC
+            `
+          : await sql`
+              SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
+                     language, worker_name, worker_phone, meter_id, admin_whatsapp,
+                     data_source, owner_user_id, created_at
+              FROM farms
+              ORDER BY created_at ASC
+            `) as FarmApiRecord[];
+      } catch {
+        rows = (dataSourceParam
+          ? await sql`
+              SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
+                     language, worker_name, worker_phone, meter_id, admin_whatsapp,
+                     data_source, created_at
+              FROM farms
+              WHERE data_source = ${dataSourceParam}
+              ORDER BY created_at ASC
+            `
+          : await sql`
+              SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
+                     language, worker_name, worker_phone, meter_id, admin_whatsapp,
+                     data_source, created_at
+              FROM farms
+              ORDER BY created_at ASC
+            `) as FarmApiRecord[];
+      }
 
-      const farms = isAuthed ? rows : rows.map(redactFarmPii);
+      const scopedRows =
+        session && session.role !== "admin"
+          ? rows.filter(
+              (f) =>
+                f.id === session.farmId ||
+                f.slug === session.farmId ||
+                (f.owner_user_id && f.owner_user_id === session.id)
+            )
+          : rows;
+      const farms = isAuthed ? scopedRows : scopedRows.map(redactFarmPii);
       return Response.json(
         {
           ok: true,
@@ -167,7 +197,16 @@ export async function onRequestGet(context: PagesContext) {
     const filtered = dataSourceParam
       ? fallbackFarms.filter((f) => f.data_source === dataSourceParam)
       : fallbackFarms;
-    const farms = isAuthed ? filtered : filtered.map(redactFarmPii);
+    const scopedFallback =
+      session && session.role !== "admin"
+        ? filtered.filter(
+            (f) =>
+              f.id === session.farmId ||
+              f.slug === session.farmId ||
+              (f.owner_user_id && f.owner_user_id === session.id)
+          )
+        : filtered;
+    const farms = isAuthed ? scopedFallback : scopedFallback.map(redactFarmPii);
 
     return Response.json(
       {
@@ -304,6 +343,7 @@ export async function onRequestPost(context: PagesContext) {
       meter_id: meterId,
       admin_whatsapp: adminWhatsApp,
       data_source: dataSource,
+      owner_user_id: auth.id,
       created_at: createdAt,
     };
 
@@ -311,20 +351,39 @@ export async function onRequestPost(context: PagesContext) {
     const sql = getSql(context.env);
 
     if (sql) {
-      await sql`
-        INSERT INTO farms (
-          id, slug, name, short_name, region, palm_count, mode, salinity,
-          language, worker_name, worker_phone, meter_id, admin_whatsapp,
-          data_source, created_at
-        )
-        VALUES (
-          ${record.id}, ${record.slug}, ${record.name}, ${record.short_name},
-          ${record.region}, ${record.palm_count}, ${record.mode}, ${record.salinity},
-          ${record.language}, ${record.worker_name}, ${record.worker_phone},
-          ${record.meter_id}, ${record.admin_whatsapp}, ${record.data_source},
-          ${record.created_at}
-        )
-      `;
+      try {
+        await sql`
+          INSERT INTO farms (
+            id, slug, name, short_name, region, palm_count, mode, salinity,
+            language, worker_name, worker_phone, meter_id, admin_whatsapp,
+            data_source, owner_user_id, created_at
+          )
+          VALUES (
+            ${record.id}, ${record.slug}, ${record.name}, ${record.short_name},
+            ${record.region}, ${record.palm_count}, ${record.mode}, ${record.salinity},
+            ${record.language}, ${record.worker_name}, ${record.worker_phone},
+            ${record.meter_id}, ${record.admin_whatsapp}, ${record.data_source},
+            ${auth.id}, ${record.created_at}
+          )
+        `;
+      } catch {
+        await sql`
+          INSERT INTO farms (
+            id, slug, name, short_name, region, palm_count, mode, salinity,
+            language, worker_name, worker_phone, meter_id, admin_whatsapp,
+            data_source, created_at
+          )
+          VALUES (
+            ${record.id}, ${record.slug}, ${record.name}, ${record.short_name},
+            ${record.region}, ${record.palm_count}, ${record.mode}, ${record.salinity},
+            ${record.language}, ${record.worker_name}, ${record.worker_phone},
+            ${record.meter_id}, ${record.admin_whatsapp}, ${record.data_source},
+            ${record.created_at}
+          )
+        `;
+      }
+    } else {
+      fallbackFarms.push(record);
     }
 
     return Response.json(

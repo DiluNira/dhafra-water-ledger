@@ -1,4 +1,5 @@
 import {
+  DEMO_MULTI_TENANT_USERS,
   SEEDED_ADMIN_PASSWORD_HASH,
   SessionUser,
   UserRole,
@@ -34,6 +35,7 @@ interface DbUserRow {
   email: string | null;
   password_hash: string;
   role: UserRole;
+  farm_id?: string | null;
 }
 
 interface BackoffEntry {
@@ -151,13 +153,24 @@ export async function onRequestPost(context: PagesContext) {
     let user: SessionUser | null = null;
 
     if (sql) {
-      const rows = (await sql`
-        SELECT id, name, phone, email, password_hash, role
-        FROM users
-        WHERE (${phone}::text IS NOT NULL AND phone = ${phone})
-           OR (${email}::text IS NOT NULL AND LOWER(email) = ${email})
-        LIMIT 1
-      `) as DbUserRow[];
+      let rows: DbUserRow[];
+      try {
+        rows = (await sql`
+          SELECT id, name, phone, email, password_hash, role, farm_id
+          FROM users
+          WHERE (${phone}::text IS NOT NULL AND phone = ${phone})
+             OR (${email}::text IS NOT NULL AND LOWER(email) = ${email})
+          LIMIT 1
+        `) as DbUserRow[];
+      } catch {
+        rows = (await sql`
+          SELECT id, name, phone, email, password_hash, role
+          FROM users
+          WHERE (${phone}::text IS NOT NULL AND phone = ${phone})
+             OR (${email}::text IS NOT NULL AND LOWER(email) = ${email})
+          LIMIT 1
+        `) as DbUserRow[];
+      }
 
       const row = rows[0];
       if (!row) {
@@ -187,14 +200,42 @@ export async function onRequestPost(context: PagesContext) {
         phone: row.phone,
         email: row.email,
         role: row.role,
+        farmId: row.farm_id ?? null,
       };
     } else {
       // Graceful demo_fallback mode when DATABASE_URL is unset
       const demoAdmin = getDemoAdminUser(context.env);
+      const matchedSeeded = DEMO_MULTI_TENANT_USERS.find(
+        (u) =>
+          (email && u.email?.toLowerCase() === email) ||
+          (phone && u.phone === phone)
+      );
       const isAdminIdentity =
         phone === demoAdmin.phone || email === demoAdmin.email;
 
-      if (isAdminIdentity) {
+      if (matchedSeeded) {
+        const valid =
+          (await verifyPassword(secret, matchedSeeded.passwordHash)) ||
+          (isAdminIdentity &&
+            (await verifyPassword(secret, SEEDED_ADMIN_PASSWORD_HASH)));
+        if (!valid) {
+          const lockoutSec = recordFailure(trackerKey, nowMs);
+          const headers: Record<string, string> = { ...corsHeaders };
+          if (lockoutSec > 0) headers["Retry-After"] = String(lockoutSec);
+          return Response.json(
+            { ok: false, error: "Invalid credentials." },
+            { status: lockoutSec > 0 ? 429 : 401, headers }
+          );
+        }
+        user = {
+          id: matchedSeeded.id,
+          name: matchedSeeded.name,
+          phone: matchedSeeded.phone,
+          email: matchedSeeded.email,
+          role: matchedSeeded.role,
+          farmId: matchedSeeded.farmId ?? null,
+        };
+      } else if (isAdminIdentity) {
         const valid = await verifyPassword(secret, SEEDED_ADMIN_PASSWORD_HASH);
         if (!valid) {
           const lockoutSec = recordFailure(trackerKey, nowMs);

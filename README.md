@@ -17,7 +17,7 @@ A zero-hardware **WhatsApp Business Assistant + Farm Owner Dashboard** built for
 Private Abu Dhabi farm boreholes have **no volumetric water tariff**, so Dhafra Water Ledger is built around two concrete value drivers:
 
 1. **Farmer Direct ROI — Borehole Pump Energy Savings (AED/month):** Reducing excess daily valve runtime cuts borehole pump electricity or diesel consumption immediately. The dashboard computes editable monthly and annual AED savings from saved daily pump hours (defaulting to a `15 kW` borehole pump at the UAE agricultural tariff of `AED 0.075/kWh` or diesel equivalent `AED 2.90/L`, clearly labeled as an editable estimate).
-2. **Institutional / B2G Buyer Model (EAD & ADAFSA):** Dhafra Water Ledger operates as a **zero-hardware MRV (Measurement, Reporting, and Verification) layer** for **EAD (Environment Agency – Abu Dhabi)** and **ADAFSA**, enabling groundwater conservation incentives, agricultural subsidy compliance, and regional Liwa aquifer reporting at **<1% the cost of IoT telemetry**.
+2. **Institutional / B2G Buyer Model (EAD & ADAFSA — Proposed):** Dhafra Water Ledger is proposed as a **zero-hardware MRV (Measurement, Reporting, and Verification) layer** that could support **EAD (Environment Agency – Abu Dhabi)** conservation incentives, **ADAFSA** reporting, and regional Liwa aquifer tracking at an estimated fraction of IoT telemetry cost.
 
 ## Why Existing Options Fail Al Dhafra Smallholders
 
@@ -25,7 +25,7 @@ Private Abu Dhabi farm boreholes have **no volumetric water tariff**, so Dhafra 
 | --- | --- |
 | **Commercial IoT (Netafim / Toro / soil probes)** | High upfront capex, probe corrosion in >40 dS/m hypersaline soils (60% of Al Dhafra samples per EAD), English-only dashboards |
 | **Fixed Timers / Flood Schedules** | ~300 L/palm/day year-round, accelerating aquifer depletion and salinization |
-| **Dhafra Water Ledger** | Zero hardware, 4-language WhatsApp, Ayers & Westcot `1/(1-LF)` salinity flushing, immediate pump energy savings (AED/month), and ground-level MRV supporting EAD's 2025–2050 Adaptation Plan |
+| **Dhafra Water Ledger** | Zero hardware, 4-language WhatsApp, Ayers & Westcot `1/(1-LF)` salinity flushing, immediate pump energy savings (AED/month), and proposed ground-level MRV targeting EAD's 2025–2050 Adaptation Plan |
 
 ## FAO-56 Agronomy & Salinity Physics (`src/lib/irrigation.ts`)
 

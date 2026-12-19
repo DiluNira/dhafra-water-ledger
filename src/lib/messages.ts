@@ -88,21 +88,25 @@ const MODE_TRANSLATIONS: Record<WorkerLanguage, Record<IrrigationMode, string>> 
       drip: "ڈرپ",
       bubbler: "ببلر",
       flood: "فلڈ",
+      hose: "پائپ (Hose)",
     },
     hi: {
       drip: "ड्रिप",
       bubbler: "बब्लर",
       flood: "फ्लड",
+      hose: "होज़ (Hose)",
     },
     ar: {
       drip: "ري بالتنقيط",
       bubbler: "ري بالفقاعات",
       flood: "ري حوضي",
+      hose: "خرطوم مياه",
     },
     en: {
       drip: "Drip",
       bubbler: "Bubbler",
       flood: "Flood Basin",
+      hose: "Garden Hose",
     },
   };
 

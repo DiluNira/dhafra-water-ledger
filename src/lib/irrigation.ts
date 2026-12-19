@@ -1,5 +1,5 @@
-export type IrrigationMode = "drip" | "bubbler" | "flood";
-export type SalinityTier = "low" | "medium" | "high";
+export type IrrigationMode = "drip" | "bubbler" | "flood" | "hose";
+export type SalinityTier = "tap" | "low" | "medium" | "high";
 export type WorkerLanguage = "ur" | "hi" | "ar" | "en";
 export type SeasonMode = "winter" | "summer";
 export type PumpEnergySource = "electric" | "diesel";
@@ -59,6 +59,13 @@ export const IRRIGATION_MODES: Record<IrrigationMode, ModeConfig> = {
     efficiencyPct: 60,
     flowRateLphPerTree: 240,
   },
+  hose: {
+    id: "hose",
+    label: "Garden Hose",
+    efficiency: 0.7,
+    efficiencyPct: 70,
+    flowRateLphPerTree: 600, // 10 L/min default hose flow
+  },
 };
 
 export interface SalinityConfig {
@@ -75,12 +82,15 @@ export interface SalinityConfig {
 
 /**
  * Computes a dynamic upcoming salt-leaching flush date from `referenceDate + flushCadenceDays`.
- * Formatted e.g. "Fri, Dec 25" so schedules are never frozen in the past.
+ * Returns "Not needed" when flushCadenceDays <= 0 (e.g. Tap water).
  */
 export function computeNextFlushDate(
   flushCadenceDays: number,
   referenceDate: Date = new Date()
 ): string {
+  if (flushCadenceDays <= 0) {
+    return "Not needed (Tap water)";
+  }
   const days = Math.max(1, Math.round(flushCadenceDays));
   const target = new Date(referenceDate.getTime() + days * 24 * 60 * 60 * 1000);
   return target.toLocaleDateString("en-US", {
@@ -91,10 +101,23 @@ export function computeNextFlushDate(
 }
 
 export const SALINITY_TIERS: Record<SalinityTier, SalinityConfig> = {
+  tap: {
+    id: "tap",
+    label: "Tap water — No salt flush needed",
+    shortTier: "Tap water (no extra salt flush)",
+    ecRange: "<1 dS/m",
+    leachingFraction: 0,
+    leachingPct: 0,
+    flushCadence: "No salt flush needed",
+    flushCadenceDays: 0,
+    get nextFlushDate() {
+      return computeNextFlushDate(0);
+    },
+  },
   low: {
     id: "low",
-    label: "Low — <15 dS/m (LF 15%)",
-    shortTier: "Low — <15 dS/m",
+    label: "Low salt — +15% extra water to flush salt",
+    shortTier: "Low salt (<15 dS/m)",
     ecRange: "<15 dS/m",
     leachingFraction: 0.15,
     leachingPct: 15,
@@ -106,8 +129,8 @@ export const SALINITY_TIERS: Record<SalinityTier, SalinityConfig> = {
   },
   medium: {
     id: "medium",
-    label: "Medium — 20–35 dS/m (LF 30%)",
-    shortTier: "Medium — 20–35 dS/m",
+    label: "Medium salt — +30% extra water to flush salt",
+    shortTier: "Medium salt (20–35 dS/m)",
     ecRange: "20–35 dS/m",
     leachingFraction: 0.3,
     leachingPct: 30,
@@ -119,8 +142,8 @@ export const SALINITY_TIERS: Record<SalinityTier, SalinityConfig> = {
   },
   high: {
     id: "high",
-    label: "High — 40+ dS/m (LF 40%)",
-    shortTier: "High — 40+ dS/m",
+    label: "High salt — +40% extra water to flush salt",
+    shortTier: "High salt (40+ dS/m)",
     ecRange: "40+ dS/m",
     leachingFraction: 0.4,
     leachingPct: 40,
@@ -149,6 +172,7 @@ export interface IrrigationInput {
   salinity: SalinityTier;
   season?: SeasonMode;
   emitterFlowLphPerTree?: number | null;
+  hoseLitresPerMin?: number | null;
   referenceDate?: Date;
 }
 
@@ -176,6 +200,8 @@ export interface IrrigationResult {
  * leaching requirement divisor `1 / (1 - LF)`:
  *   grossLitresPerTree = (ETc / (1 - LF)) / efficiency
  *
+ * When `salinity === "tap"`, LF = 0 so the leaching step is skipped completely.
+ * When `mode === "hose"`, `hoseLitresPerMin` converts minutes directly into litres.
  * No artificial 295 L cap is applied: peak summer ET0 (10–12 mm/day) can exceed
  * the 300 L/palm baseline, setting `peakSummerDeficitWarning: true`.
  */
@@ -186,6 +212,7 @@ export function calculateIrrigation({
   salinity,
   season = "winter",
   emitterFlowLphPerTree,
+  hoseLitresPerMin,
   referenceDate,
 }: IrrigationInput): IrrigationResult {
   const safePalms =
@@ -213,6 +240,7 @@ export function calculateIrrigation({
 
   const netEtcPerTree = safeEt0 * kc * EFFECTIVE_CANOPY_M2;
   // FAO-56 / Ayers & Westcot leaching requirement: gross = (ETc / (1 - LF)) / efficiency
+  // Tap water has leachingFraction = 0, cleanly skipping the leaching step.
   const rawGross =
     netEtcPerTree /
     (1 - salinityConfig.leachingFraction) /
@@ -221,20 +249,34 @@ export function calculateIrrigation({
   const peakSummerDeficitWarning =
     grossLitresPerTree > BASELINE_LITRES_PER_TREE;
 
-  const effectiveFlowLphPerTree =
+  let effectiveFlowLphPerTree: number;
+  if (mode === "hose") {
+    const safeLpm =
+      typeof hoseLitresPerMin === "number" &&
+      Number.isFinite(hoseLitresPerMin) &&
+      hoseLitresPerMin >= 1 &&
+      hoseLitresPerMin <= 60
+        ? hoseLitresPerMin
+        : 10;
+    effectiveFlowLphPerTree = Math.round(safeLpm * 60);
+  } else if (
     typeof emitterFlowLphPerTree === "number" &&
     Number.isFinite(emitterFlowLphPerTree) &&
     emitterFlowLphPerTree >= 20 &&
     emitterFlowLphPerTree <= 500
-      ? Math.round(emitterFlowLphPerTree)
-      : modeConfig.flowRateLphPerTree;
+  ) {
+    effectiveFlowLphPerTree = Math.round(emitterFlowLphPerTree);
+  } else {
+    effectiveFlowLphPerTree = modeConfig.flowRateLphPerTree;
+  }
 
+  const minRuntime = mode === "hose" ? 1 : 10;
   const runtimeMinutes = Math.max(
-    10,
+    minRuntime,
     Math.round((grossLitresPerTree / effectiveFlowLphPerTree) * 60)
   );
   const baselineRuntimeMinutes = Math.max(
-    10,
+    minRuntime,
     Math.round((BASELINE_LITRES_PER_TREE / effectiveFlowLphPerTree) * 60)
   );
   const dailySavedRuntimeMinutes = Math.max(

@@ -30,8 +30,8 @@ export interface WebhookLogEntry {
   demoOnly?: boolean;
 }
 
-const VALID_MODES = new Set<IrrigationMode>(["drip", "bubbler", "flood"]);
-const VALID_SALINITIES = new Set<SalinityTier>(["low", "medium", "high"]);
+const VALID_MODES = new Set<IrrigationMode>(["drip", "bubbler", "flood", "hose"]);
+const VALID_SALINITIES = new Set<SalinityTier>(["tap", "low", "medium", "high"]);
 const VALID_LANGUAGES = new Set<WorkerLanguage>(["ur", "hi", "ar", "en"]);
 const MAX_BODY_BYTES = 64 * 1024;
 const textEncoder = new TextEncoder();
