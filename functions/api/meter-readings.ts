@@ -1,4 +1,4 @@
-import { requireAuthOrBearer } from "../_lib/auth";
+import { isValidBearerSecret, requireAuthOrBearer, verifyFarmOwnership } from "../_lib/auth";
 import {
   PRELOADED_FARMS,
   getInitialOcrRecords,
@@ -234,6 +234,14 @@ export async function onRequestPost(context: PagesContext) {
 
     const database = getDatabaseMode(context.env);
     const sql = getSql(context.env);
+    const hasBearer = isValidBearerSecret(context.request, context.env);
+    const canWriteFarm = await verifyFarmOwnership(farmId, auth, hasBearer, sql);
+    if (!canWriteFarm) {
+      return Response.json(
+        { ok: false, error: "Forbidden: you can only record meter readings for your own farm." },
+        { status: 403, headers: CORS_HEADERS }
+      );
+    }
 
     if (sql) {
       await sql`

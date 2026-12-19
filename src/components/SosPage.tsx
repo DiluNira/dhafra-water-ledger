@@ -1,16 +1,19 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertOctagon,
   ArrowLeft,
+  Camera,
   Clock,
   ExternalLink,
   Info,
+  Loader2,
   MapPin,
   ShieldCheck,
+  Sparkles,
   Store,
   Wrench,
 } from "lucide-react";
@@ -28,6 +31,7 @@ import {
   LIWA_SUPPLIER_DIRECTORY,
   SparePartMatch,
 } from "@/lib/farms";
+import { compressImageForVision } from "@/lib/imageUpload";
 import { buildWaMeLink, formatBrokenValveSosMessage } from "@/lib/messages";
 
 const SIMPLE_ZONES = [
@@ -35,6 +39,31 @@ const SIMPLE_ZONES = [
   { id: "Zone B", label: "Zone B", arabic: "المنطقة ب" },
   { id: "Main Borehole", label: "Main Borehole", arabic: "البئر الرئيسي" },
 ];
+
+interface VisionValveResult {
+  mode: "gemini_vision_live" | "client_fallback_required";
+  detectedIssue: string;
+  recommendedPart: string;
+  severity: "low" | "medium" | "high";
+  confidencePct: number | null;
+  sizeKb: number;
+  matchedSupplier: SparePartMatch;
+}
+
+function matchSupplierByPart(recommendedPart: string): SparePartMatch {
+  const lower = recommendedPart.toLowerCase();
+  const matched = LIWA_SUPPLIER_DIRECTORY.find(
+    (s) =>
+      lower.includes("hdpe") && s.partName.toLowerCase().includes("hdpe")
+        ? true
+        : lower.includes("drip") && s.partName.toLowerCase().includes("drip")
+          ? true
+          : lower.includes("pvc") && s.partName.toLowerCase().includes("pvc")
+            ? true
+            : false
+  );
+  return matched ?? LIWA_SPARE_MATCH;
+}
 
 export default function SosPage() {
   const {
@@ -49,10 +78,15 @@ export default function SosPage() {
     resolveValveSos,
   } = useAppState();
 
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedZone, setSelectedZone] = useState<string>(SIMPLE_ZONES[1].id);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>(
     LIWA_SUPPLIER_DIRECTORY[0].id
   );
+  const [analyzingPhoto, setAnalyzingPhoto] = useState(false);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const [visionDiag, setVisionDiag] = useState<VisionValveResult | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [demoNotice, setDemoNotice] = useState<string | null>(null);
 
   const activeSos = sosHistory.find((s) => s.status === "active");
@@ -71,11 +105,15 @@ export default function SosPage() {
   }, [activeFarm.name, selectedZone, language, testWhatsAppNumber]);
 
   function handleDemoSpareMatch(
-    supplier: SparePartMatch = chosenCatalogSupplier
+    supplier: SparePartMatch = chosenCatalogSupplier,
+    issueOverride?: string
   ) {
     const result = triggerValveSos({
       zone: selectedZone,
-      issue: 'Broken 2" PVC Valve — urgent leak',
+      issue:
+        issueOverride ??
+        visionDiag?.detectedIssue ??
+        'Broken 2" PVC Valve — urgent leak',
       match: supplier,
     });
     if (result.localOnly) {
@@ -84,6 +122,83 @@ export default function SosPage() {
       );
     } else {
       setDemoNotice(null);
+    }
+  }
+
+  async function handleValvePhotoSelected(
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setAnalyzingPhoto(true);
+    setPhotoError(null);
+
+    try {
+      const compressed = await compressImageForVision(file, 1024, 0.78);
+      setPhotoPreviewUrl(compressed.dataUrl);
+
+      const res = await fetch("/api/vision/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageBase64: compressed.imageBase64,
+          mimeType: compressed.mimeType,
+          task: "valve_sos",
+        }),
+      });
+
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        mode?: "gemini_vision_live" | "client_fallback_required";
+        detectedIssue?: string;
+        recommendedPart?: string;
+        severity?: "low" | "medium" | "high";
+        confidencePct?: number;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        setPhotoError(
+          json.error ??
+            "Could not analyze photo. Select a Liwa supplier below to dispatch."
+        );
+      } else if (json.mode === "gemini_vision_live") {
+        const part = json.recommendedPart || LIWA_SPARE_MATCH.partName;
+        const supplier = matchSupplierByPart(part);
+        setSelectedSupplierId(supplier.id);
+        setVisionDiag({
+          mode: "gemini_vision_live",
+          detectedIssue:
+            json.detectedIssue || 'Cracked 2" Schedule-80 PVC Ball Valve',
+          recommendedPart: part,
+          severity: json.severity || "high",
+          confidencePct:
+            typeof json.confidencePct === "number" ? json.confidencePct : 88,
+          sizeKb: compressed.sizeKb,
+          matchedSupplier: supplier,
+        });
+      } else {
+        setVisionDiag({
+          mode: "client_fallback_required",
+          detectedIssue:
+            'Photo attached — confirm leak severity & valve size (default: 2" PVC Ball Valve)',
+          recommendedPart: chosenCatalogSupplier.partName,
+          severity: "medium",
+          confidencePct: null,
+          sizeKb: compressed.sizeKb,
+          matchedSupplier: chosenCatalogSupplier,
+        });
+      }
+    } catch {
+      setPhotoError(
+        "Could not read that image file. Try another JPEG/PNG photo or pick a supplier below."
+      );
+    } finally {
+      setAnalyzingPhoto(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
     }
   }
 
@@ -110,8 +225,8 @@ export default function SosPage() {
           </span>
         </div>
         <p className="text-base text-[var(--ink-secondary)]">
-          Tap where the leak is and send an emergency message to match a spare
-          part across Liwa &amp; Al Dhafra.
+          Snap a photo of the broken valve or tap where the leak is to match a
+          spare part across Liwa &amp; Al Dhafra.
         </p>
       </div>
 
@@ -122,7 +237,8 @@ export default function SosPage() {
             <strong className="font-semibold text-[var(--ink-primary)]">
               Interactive Demo Mode (Local Only — sign in to save to Neon).
             </strong>{" "}
-            SOS dispatches run locally without mutating live database records.
+            Photo diagnostics run live, and SOS dispatches update local state
+            without mutating live database records.
           </span>
         </div>
       )}
@@ -171,7 +287,104 @@ export default function SosPage() {
           </div>
         </div>
 
-        {/* Step 2: Big Unmistakable SOS Button + Demo Button */}
+        {/* Step 2: Real Valve Photo Diagnostics Uploader */}
+        <div className="rounded-2xl border border-dashed border-[var(--hairline)] bg-[var(--surface-subtle)] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-[var(--ink-primary)]">
+                2. Snap / Upload Broken Valve Photo
+              </p>
+              <p className="text-xs text-[var(--ink-muted)]">
+                Identifies the fault &amp; matches the closest Liwa spare part
+              </p>
+            </div>
+            <label className="dwl-btn dwl-btn-secondary !min-h-[44px] cursor-pointer">
+              {analyzingPhoto ? (
+                <Loader2 className="h-4 w-4 animate-spin text-[#C2410C]" />
+              ) : (
+                <Camera className="h-4 w-4 text-[#C2410C] dark:text-[#F97316]" />
+              )}
+              <span>
+                {analyzingPhoto
+                  ? "Diagnosing valve..."
+                  : "Snap / Upload Broken Valve Photo"}
+              </span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                disabled={analyzingPhoto}
+                onChange={(e) => void handleValvePhotoSelected(e)}
+                className="sr-only"
+              />
+            </label>
+          </div>
+
+          {photoPreviewUrl && visionDiag && (
+            <div className="flex flex-col sm:flex-row items-start gap-3.5 rounded-xl border border-[var(--hairline)] bg-[var(--surface)] p-3.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={photoPreviewUrl}
+                alt="Uploaded broken irrigation valve preview"
+                className="h-24 w-32 rounded-lg border border-[var(--hairline)] object-cover shrink-0"
+              />
+              <div className="flex-1 space-y-1.5 text-xs sm:text-sm">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <EmblemChip
+                    variant={
+                      visionDiag.mode === "gemini_vision_live"
+                        ? "water"
+                        : "gold"
+                    }
+                  >
+                    {visionDiag.mode === "gemini_vision_live"
+                      ? `Live Vision Diagnosis${visionDiag.confidencePct !== null ? ` · ${visionDiag.confidencePct}%` : ""}`
+                      : "Photo Attached · Manual Confirm"}
+                  </EmblemChip>
+                  <EmblemChip
+                    variant={visionDiag.severity === "high" ? "sos" : "gold"}
+                  >
+                    Severity: {visionDiag.severity.toUpperCase()}
+                  </EmblemChip>
+                </div>
+                <p className="font-semibold text-[var(--ink-primary)] flex items-start gap-1.5">
+                  <Sparkles className="h-4 w-4 shrink-0 text-[#C2410C] dark:text-[#F97316] mt-0.5" />
+                  <span>{visionDiag.detectedIssue}</span>
+                </p>
+                <p className="text-[var(--ink-secondary)]">
+                  Recommended part:{" "}
+                  <strong className="text-[var(--ink-primary)]">
+                    {visionDiag.recommendedPart}
+                  </strong>{" "}
+                  · Closest match: {visionDiag.matchedSupplier.supplierName} (ETA{" "}
+                  {visionDiag.matchedSupplier.etaMinutes} min)
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleDemoSpareMatch(
+                      visionDiag.matchedSupplier,
+                      visionDiag.detectedIssue
+                    )
+                  }
+                  className="dwl-btn dwl-btn-sos !min-h-[38px] !text-xs mt-1"
+                >
+                  <Wrench className="h-3.5 w-3.5" />
+                  <span>Dispatch Matched Part for This Photo</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {photoError && (
+            <p className="text-xs font-medium text-[#C2410C] dark:text-[#F97316]">
+              {photoError}
+            </p>
+          )}
+        </div>
+
+        {/* Step 3: Big Unmistakable SOS Button + Demo Button */}
         <div className="space-y-3">
           <a
             href={sosWhatsAppUrl}

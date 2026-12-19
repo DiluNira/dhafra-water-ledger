@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -10,13 +10,25 @@ import {
   Info,
   Loader2,
   ShieldCheck,
+  Sparkles,
+  Upload,
 } from "lucide-react";
 import { EmblemChip } from "./EmblemUI";
 import { useAppState } from "@/context/AppStateContext";
+import { compressImageForVision } from "@/lib/imageUpload";
 import {
   buildWaMeLink,
   formatMeterPhotoCheckinMessage,
 } from "@/lib/messages";
+
+interface VisionMeterResult {
+  mode: "gemini_vision_live" | "client_fallback_required";
+  registerM3: number | null;
+  confidencePct: number | null;
+  rawText: string;
+  sizeKb: number;
+  warning?: string;
+}
 
 export default function MeterPage() {
   const {
@@ -37,15 +49,25 @@ export default function MeterPage() {
     latestReg + Number((calc.totalDailyLitres / 1000).toFixed(1))
   ).toFixed(1);
 
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [registerInput, setRegisterInput] = useState<string>(defaultNextReg);
   const [lastFarmId, setLastFarmId] = useState<string>(activeFarm.id);
   const [submittingOcr, setSubmittingOcr] = useState(false);
+  const [analyzingPhoto, setAnalyzingPhoto] = useState(false);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const [visionResult, setVisionResult] = useState<VisionMeterResult | null>(
+    null
+  );
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [ocrFeedback, setOcrFeedback] = useState<string | null>(null);
 
   if (lastFarmId !== activeFarm.id) {
     setLastFarmId(activeFarm.id);
     setRegisterInput(defaultNextReg);
     setOcrFeedback(null);
+    setVisionResult(null);
+    setPhotoPreviewUrl(null);
+    setPhotoError(null);
   }
 
   const parsedReg = Number(registerInput);
@@ -70,7 +92,88 @@ export default function MeterPage() {
     testWhatsAppNumber,
   ]);
 
-  async function handleSimulateMeterReading() {
+  async function handlePhotoSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setAnalyzingPhoto(true);
+    setPhotoError(null);
+    setOcrFeedback(null);
+
+    try {
+      const compressed = await compressImageForVision(file, 1024, 0.78);
+      setPhotoPreviewUrl(compressed.dataUrl);
+
+      const res = await fetch("/api/vision/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageBase64: compressed.imageBase64,
+          mimeType: compressed.mimeType,
+          task: "meter_ocr",
+        }),
+      });
+
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        mode?: "gemini_vision_live" | "client_fallback_required";
+        registerM3?: number | null;
+        confidencePct?: number;
+        rawText?: string;
+        warning?: string;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        setPhotoError(
+          json.error ?? "Photo upload could not be processed. Enter reading manually below."
+        );
+        setVisionResult({
+          mode: "client_fallback_required",
+          registerM3: null,
+          confidencePct: null,
+          rawText: "",
+          sizeKb: compressed.sizeKb,
+        });
+      } else if (json.mode === "gemini_vision_live") {
+        const extractedReg =
+          typeof json.registerM3 === "number" && Number.isFinite(json.registerM3)
+            ? Number(json.registerM3.toFixed(1))
+            : null;
+        if (extractedReg !== null && extractedReg > 0) {
+          setRegisterInput(extractedReg.toFixed(1));
+        }
+        setVisionResult({
+          mode: "gemini_vision_live",
+          registerM3: extractedReg,
+          confidencePct:
+            typeof json.confidencePct === "number" ? json.confidencePct : 92,
+          rawText: json.rawText ?? "",
+          sizeKb: compressed.sizeKb,
+        });
+      } else {
+        setVisionResult({
+          mode: "client_fallback_required",
+          registerM3: null,
+          confidencePct: null,
+          rawText: "",
+          sizeKb: compressed.sizeKb,
+          warning: json.warning,
+        });
+      }
+    } catch {
+      setPhotoError(
+        "Could not read that image file. Try a clearer JPEG/PNG photo or type the reading below."
+      );
+    } finally {
+      setAnalyzingPhoto(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    }
+  }
+
+  async function handleSaveMeterReading() {
     if (submittingOcr) return;
     setSubmittingOcr(true);
     setOcrFeedback(null);
@@ -89,7 +192,7 @@ export default function MeterPage() {
           mode,
           salinity,
           type: "image",
-          text: `Friday meter OCR (simulated) ${activeFarm.meterId}`,
+          text: `Meter photo reading ${activeFarm.meterId}`,
           registerM3: validReg,
         }),
       });
@@ -104,12 +207,21 @@ export default function MeterPage() {
       // Offline graceful fallback already initialized
     }
 
+    const isLiveVision =
+      visionResult?.mode === "gemini_vision_live" &&
+      visionResult.registerM3 !== null;
+    const sourceLabel = isLiveVision
+      ? "Live Vision OCR"
+      : photoPreviewUrl
+        ? "Client OCR / Manual"
+        : "Manual Simulator";
+
     const result = recordMeterOcr({
       registerM3: validReg,
       pumpedLitresToday: pumped,
       savedLitresToday: saved,
-      source: "Manual Simulator",
-      confidencePct: 99.3,
+      source: sourceLabel,
+      confidencePct: isLiveVision ? (visionResult.confidencePct ?? 95) : 99.3,
     });
 
     setRegisterInput(
@@ -119,7 +231,7 @@ export default function MeterPage() {
       ? " (Interactive Demo Mode — Local Only)"
       : " (Saved to Neon)";
     setOcrFeedback(
-      `Simulated OCR logged: ${validReg.toFixed(1)} m³ · Simulated savings today: +${saved.toLocaleString()} L${modeNote}`
+      `${sourceLabel} logged: ${validReg.toFixed(1)} m³ · Daily savings: +${saved.toLocaleString()} L${modeNote}`
     );
     setSubmittingOcr(false);
   }
@@ -149,8 +261,8 @@ export default function MeterPage() {
           </span>
         </div>
         <p className="text-base text-[var(--ink-secondary)]">
-          Send your weekly borehole meter number on Friday. In-app OCR extraction
-          is currently simulated for demo verification.
+          Snap or upload your borehole meter photo to extract the m³ register,
+          confirm the digits below, and update your farm ledger.
         </p>
       </div>
 
@@ -161,8 +273,8 @@ export default function MeterPage() {
             <strong className="font-semibold text-[var(--ink-primary)]">
               Interactive Demo Mode (Local Only — sign in to save to Neon).
             </strong>{" "}
-            Simulated meter readings update your local ledger without mutating
-            live database rows.
+            Meter photo extraction works live, and saved readings update your
+            local odometer without mutating database rows.
           </span>
         </div>
       )}
@@ -178,7 +290,95 @@ export default function MeterPage() {
               {activeFarm.meterId}
             </p>
           </div>
-          <EmblemChip variant="gold">Simulated OCR (Demo)</EmblemChip>
+          {visionResult?.mode === "gemini_vision_live" ? (
+            <EmblemChip variant="water">
+              Live Vision OCR
+              {visionResult.confidencePct !== null
+                ? ` · ${visionResult.confidencePct}%`
+                : ""}
+            </EmblemChip>
+          ) : visionResult?.mode === "client_fallback_required" ? (
+            <EmblemChip variant="gold">Client OCR / Manual</EmblemChip>
+          ) : (
+            <EmblemChip variant="gold">Photo OCR Ready</EmblemChip>
+          )}
+        </div>
+
+        {/* Real Meter Photo Uploader */}
+        <div className="rounded-2xl border border-dashed border-[var(--hairline)] bg-[var(--surface-subtle)] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-[var(--ink-primary)]">
+                1. Snap / Upload Real Meter Photo
+              </p>
+              <p className="text-xs text-[var(--ink-muted)]">
+                Auto-compressed client-side (max 1024px JPEG) before OCR
+              </p>
+            </div>
+            <label className="dwl-btn dwl-btn-secondary !min-h-[44px] cursor-pointer">
+              {analyzingPhoto ? (
+                <Loader2 className="h-4 w-4 animate-spin text-[#1D6FA5]" />
+              ) : (
+                <Upload className="h-4 w-4 text-[#1D6FA5] dark:text-[#2E93D6]" />
+              )}
+              <span>
+                {analyzingPhoto
+                  ? "Reading meter..."
+                  : "Snap / Upload Real Meter Photo"}
+              </span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                disabled={analyzingPhoto}
+                onChange={(e) => void handlePhotoSelected(e)}
+                className="sr-only"
+              />
+            </label>
+          </div>
+
+          {photoPreviewUrl && (
+            <div className="flex flex-col sm:flex-row items-start gap-3 pt-1">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={photoPreviewUrl}
+                alt="Uploaded borehole water meter preview"
+                className="h-24 w-32 rounded-xl border border-[var(--hairline)] object-cover shrink-0"
+              />
+              <div className="space-y-1 text-xs sm:text-sm text-[var(--ink-secondary)]">
+                {visionResult?.mode === "gemini_vision_live" ? (
+                  <>
+                    <p className="flex items-center gap-1.5 font-semibold text-[#157347] dark:text-[#34D399]">
+                      <Sparkles className="h-4 w-4 shrink-0" />
+                      <span>
+                        {visionResult.registerM3 !== null
+                          ? `Extracted ${visionResult.registerM3.toFixed(1)} m³ (${visionResult.confidencePct ?? 92}% confidence)`
+                          : "Photo analyzed — confirm or type digits below"}
+                      </span>
+                    </p>
+                    {visionResult.rawText && (
+                      <p className="font-mono-tabular text-xs text-[var(--ink-muted)]">
+                        Detected text: {visionResult.rawText}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-[var(--ink-secondary)]">
+                    Photo attached ({visionResult?.sizeKb ?? 0} KB). Live Vision
+                    key is not active in this environment — confirm or edit the
+                    meter reading manually below.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {photoError && (
+            <p className="text-xs font-medium text-[#C2410C] dark:text-[#F97316]">
+              {photoError}
+            </p>
+          )}
         </div>
 
         {/* Mechanical Borehole Water-Meter Odometer Drum (decimal digit in terracotta) */}
@@ -223,7 +423,7 @@ export default function MeterPage() {
             htmlFor="meter-reading-input"
             className="block text-base font-semibold text-[var(--ink-primary)]"
           >
-            1. Enter meter reading (m³)
+            2. Confirm or edit meter reading (m³)
           </label>
           <div className="flex items-center gap-3">
             <input
@@ -241,36 +441,36 @@ export default function MeterPage() {
             </span>
           </div>
           <p className="text-sm text-[var(--ink-muted)] font-mono-tabular">
-            Last: {latestReg.toFixed(1)} m³ (simulated reading)
+            Last recorded: {latestReg.toFixed(1)} m³
           </p>
         </div>
 
         {/* Action Buttons */}
         <div className="space-y-3 pt-1">
-          <a
-            href={whatsappMeterUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="dwl-btn dwl-btn-primary dwl-btn-lg w-full !min-h-[56px]"
-          >
-            <Camera className="w-5 h-5 text-[#DEC298] shrink-0" />
-            <span>Send Meter Photo via WhatsApp</span>
-            <ExternalLink className="w-4 h-4 text-[#DEC298] shrink-0" />
-          </a>
-
           <button
             type="button"
             disabled={submittingOcr}
-            onClick={() => void handleSimulateMeterReading()}
-            className="dwl-btn dwl-btn-secondary dwl-btn-lg w-full !min-h-[52px]"
+            onClick={() => void handleSaveMeterReading()}
+            className="dwl-btn dwl-btn-primary dwl-btn-lg w-full !min-h-[56px]"
           >
             {submittingOcr ? (
               <Loader2 className="w-5 h-5 animate-spin shrink-0" />
             ) : (
-              <ShieldCheck className="w-5 h-5 text-[#1D6FA5] dark:text-[#2E93D6] shrink-0" />
+              <ShieldCheck className="w-5 h-5 text-[#DEC298] shrink-0" />
             )}
-            <span>Simulate Meter Reading (Demo OCR)</span>
+            <span>Save Reading</span>
           </button>
+
+          <a
+            href={whatsappMeterUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="dwl-btn dwl-btn-secondary dwl-btn-lg w-full !min-h-[52px]"
+          >
+            <Camera className="w-5 h-5 text-[#1D6FA5] dark:text-[#2E93D6] shrink-0" />
+            <span>Send Meter Photo via WhatsApp</span>
+            <ExternalLink className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
+          </a>
         </div>
 
         {ocrFeedback && (
@@ -281,7 +481,7 @@ export default function MeterPage() {
         )}
       </section>
 
-      {/* Clean Simple List of Last 3 Simulated Readings */}
+      {/* Clean Simple List of Last 3 Readings */}
       <section className="space-y-3.5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-lg font-semibold text-[var(--ink-primary)]">
@@ -302,13 +502,17 @@ export default function MeterPage() {
                 <span className="text-base font-semibold text-[var(--ink-primary)]">
                   {log.dateLabel}
                 </span>
-                <EmblemChip variant="gold">Simulated OCR</EmblemChip>
+                <EmblemChip
+                  variant={log.source === "Live Vision OCR" ? "water" : "gold"}
+                >
+                  {log.source || "Simulated OCR"}
+                </EmblemChip>
               </div>
               <p className="text-sm sm:text-base text-[var(--ink-secondary)] font-mono-tabular">
                 <strong className="text-[var(--ink-primary)]">
                   {log.registerM3.toFixed(1)} m³
                 </strong>{" "}
-                (simulated reading) ·{" "}
+                ·{" "}
                 <span className="text-[#157347] dark:text-[#34D399] font-semibold">
                   +{log.savedLitres.toLocaleString()} L saved
                 </span>

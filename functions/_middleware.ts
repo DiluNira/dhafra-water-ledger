@@ -21,6 +21,7 @@ const WINDOW_MS = 60_000;
 const STRICT_LIMIT = 10;
 const API_LIMIT = 60;
 const MAX_BODY_BYTES = 64 * 1024; // 64 KB
+const MAX_VISION_BODY_BYTES = 1536 * 1024; // 1.5 MB for /api/vision/analyze
 const MAX_RATE_BUCKETS = 2000;
 
 const textEncoder = new TextEncoder();
@@ -95,7 +96,9 @@ function checkRateLimit(
   if (!pathname.startsWith("/api/")) return null;
 
   const isStrict =
-    pathname.startsWith("/api/auth/") || pathname.startsWith("/api/admin/");
+    pathname.startsWith("/api/auth/") ||
+    pathname.startsWith("/api/admin/") ||
+    pathname.startsWith("/api/vision/");
   const bucket = isStrict ? "strict" : "api";
   const limit = isStrict ? STRICT_LIMIT : API_LIMIT;
   const key = `${bucket}:${ip}`;
@@ -278,11 +281,15 @@ export async function onRequest(context: MiddlewareContext): Promise<Response> {
         );
       }
 
+      const isVisionRoute = pathname === "/api/vision/analyze";
+      const maxBodyBytes = isVisionRoute ? MAX_VISION_BODY_BYTES : MAX_BODY_BYTES;
+      const limitLabel = isVisionRoute ? "1.5 MB" : "64 KB";
+
       const contentLength = Number(request.headers.get("Content-Length") || 0);
-      if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+      if (Number.isFinite(contentLength) && contentLength > maxBodyBytes) {
         return applySecurityHeaders(
           Response.json(
-            { ok: false, error: "Request payload exceeds 64 KB limit." },
+            { ok: false, error: `Request payload exceeds ${limitLabel} limit.` },
             { status: 413, headers: rateHeaders }
           )
         );
@@ -291,10 +298,10 @@ export async function onRequest(context: MiddlewareContext): Promise<Response> {
       try {
         const cloned = request.clone();
         const raw = await cloned.text();
-        if (textEncoder.encode(raw).byteLength > MAX_BODY_BYTES) {
+        if (textEncoder.encode(raw).byteLength > maxBodyBytes) {
           return applySecurityHeaders(
             Response.json(
-              { ok: false, error: "Request payload exceeds 64 KB limit." },
+              { ok: false, error: `Request payload exceeds ${limitLabel} limit.` },
               { status: 413, headers: rateHeaders }
             )
           );

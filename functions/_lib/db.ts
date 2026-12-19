@@ -14,6 +14,8 @@ export interface PagesEnv {
   WHATSAPP_PHONE_NUMBER_ID?: string;
   WHATSAPP_APP_SECRET?: string;
   ADMIN_WHATSAPP_NUMBER?: string;
+  GEMINI_API_KEY?: string;
+  CRON_SECRET?: string;
   [key: string]: string | undefined;
 }
 

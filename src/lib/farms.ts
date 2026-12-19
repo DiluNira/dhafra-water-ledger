@@ -117,7 +117,7 @@ export interface MeterOcrRecord {
   dailyFlowLitres: number;
   savedLitres: number;
   confidencePct: number;
-  source: "WhatsApp Photo" | "Manual Simulator";
+  source: "WhatsApp Photo" | "Manual Simulator" | "Live Vision OCR" | "Client OCR / Manual";
   status: "verified" | "flagged";
 }
 

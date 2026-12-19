@@ -2,6 +2,7 @@ import {
   DEFAULT_ADMIN_WHATSAPP,
   getAdminWhatsAppConfig,
   isConfiguredDatabaseUrl,
+  type NeonSql,
   type PagesEnv,
 } from "./db";
 
@@ -429,3 +430,40 @@ export function getDemoAdminUser(env?: PagesEnv): SessionUser {
 /** Salted PBKDF2-SHA256 hash matching db/seed.sql (no plaintext passcode stored). */
 export const SEEDED_ADMIN_PASSWORD_HASH =
   "pbkdf2_sha256$100000$4468616672613230323653616c743031$6c84088220d7ba017c4631b57757c521675056b423010674f444b24d36a017dc";
+
+/**
+ * Verifies multi-tenant farm ownership for non-admin sessions.
+ * Bearer AUTH_SECRET and `admin` role bypass ownership restrictions.
+ * Non-admin owners must match `farms.owner_user_id = session.id` in Neon Postgres
+ * (or `session.farmId === farmId` in demo_fallback mode).
+ */
+export async function verifyFarmOwnership(
+  farmId: string,
+  session: SessionUser,
+  hasBearer: boolean,
+  sql: NeonSql | null
+): Promise<boolean> {
+  if (hasBearer || session.role === "admin") {
+    return true;
+  }
+  if (!farmId) {
+    return false;
+  }
+  if (sql) {
+    try {
+      const rows = (await sql`
+        SELECT id, slug, owner_user_id
+        FROM farms
+        WHERE id = ${farmId} OR slug = ${farmId}
+        LIMIT 1
+      `) as Array<{ id: string; slug?: string | null; owner_user_id?: string | null }>;
+      if (rows.length === 0) {
+        return false;
+      }
+      return rows[0].owner_user_id === session.id;
+    } catch {
+      return false;
+    }
+  }
+  return Boolean(session.farmId && session.farmId === farmId);
+}

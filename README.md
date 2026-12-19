@@ -66,3 +66,9 @@ Private Abu Dhabi farm boreholes have **no volumetric water tariff**, so Dhafra 
    - `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`
    - `ADMIN_WHATSAPP_NUMBER`, `NEXT_PUBLIC_ADMIN_WHATSAPP`
    - `INVITE_CODE` — invite code for public self-registration
+
+## Automated 06:00 AM Daily Dispatch & Live Vision OCR
+
+- **Daily Dispatch Endpoint (`POST /api/cron/daily-dispatch`):** Protected strictly by `Authorization: Bearer <CRON_SECRET>` (fail-closed `401` if unset or mismatched). Fetches live Liwa $ET_0$ from Open-Meteo, loads all active farms (`data_source != 'test'`), computes FAO-56 `1/(1-LF)` irrigation runtimes, and dispatches 3-line native-language WhatsApp instructions via Meta Cloud API `v21.0` when `WHATSAPP_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID` are set (or returns a structured `sandbox_dry_run` summary otherwise).
+- **Cloudflare Cron Trigger Schedule:** Configure a Cloudflare Worker Cron Trigger at `0 2 * * *` (02:00 UTC = **06:00 AM UAE GST**) calling `POST https://dhafra-water-ledger.pages.dev/api/cron/daily-dispatch` with header `Authorization: Bearer <CRON_SECRET>`.
+- **Live Vision OCR & Valve Diagnostics (`POST /api/vision/analyze`):** Accepts client-compressed JPEG/PNG/WebP photos (up to `1.5 MB` request body / `1.2 MB` image payload) for `/meter` and `/sos`. Uses `gemini-2.5-flash` when `GEMINI_API_KEY` is set in Cloudflare Pages Environment Variables, and gracefully falls back to `{ ok: true, mode: "client_fallback_required" }` (editable manual/client confirmation) when unset.

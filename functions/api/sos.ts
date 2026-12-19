@@ -1,4 +1,4 @@
-import { requireAuthOrBearer } from "../_lib/auth";
+import { isValidBearerSecret, requireAuthOrBearer, verifyFarmOwnership } from "../_lib/auth";
 import { LIWA_SPARE_MATCH } from "../../src/lib/farms";
 import {
   DataSource,
@@ -186,6 +186,14 @@ export async function onRequestPost(context: PagesContext) {
 
     const database = getDatabaseMode(context.env);
     const sql = getSql(context.env);
+    const hasBearer = isValidBearerSecret(context.request, context.env);
+    const canWriteFarm = await verifyFarmOwnership(farmId, auth, hasBearer, sql);
+    if (!canWriteFarm) {
+      return Response.json(
+        { ok: false, error: "Forbidden: you can only create SOS alerts for your own farm." },
+        { status: 403, headers: CORS_HEADERS }
+      );
+    }
 
     if (sql) {
       await sql`
@@ -253,6 +261,38 @@ export async function onRequestPatch(context: PagesContext) {
 
     const database = getDatabaseMode(context.env);
     const sql = getSql(context.env);
+    const hasBearer = isValidBearerSecret(context.request, context.env);
+
+    if (!hasBearer && auth.role !== "admin") {
+      let targetFarmId = farmId;
+      if (id) {
+        if (sql) {
+          const existing = (await sql`
+            SELECT farm_id
+            FROM valve_sos_alerts
+            WHERE id = ${id}
+            LIMIT 1
+          `) as Array<{ farm_id: string }>;
+          targetFarmId = existing[0]?.farm_id ?? "";
+        } else {
+          const existing = demoSosAlerts.find((item) => item.id === id);
+          targetFarmId = existing?.farm_id ?? "";
+        }
+      }
+      const canPatchFarm = await verifyFarmOwnership(targetFarmId, auth, hasBearer, sql);
+      if (!canPatchFarm) {
+        return Response.json(
+          { ok: false, error: "Forbidden: you can only update SOS alerts for your own farm." },
+          { status: 403, headers: CORS_HEADERS }
+        );
+      }
+      if (farmId && targetFarmId && farmId !== targetFarmId) {
+        return Response.json(
+          { ok: false, error: "Forbidden: target alert does not belong to your farm." },
+          { status: 403, headers: CORS_HEADERS }
+        );
+      }
+    }
 
     if (sql) {
       const updated = (id

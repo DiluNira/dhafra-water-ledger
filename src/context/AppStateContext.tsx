@@ -195,7 +195,7 @@ interface AppStateContextValue {
     registerM3: number;
     pumpedLitresToday: number;
     savedLitresToday: number;
-    source: "WhatsApp Photo" | "Manual Simulator";
+    source: "WhatsApp Photo" | "Manual Simulator" | "Live Vision OCR" | "Client OCR / Manual";
     confidencePct?: number;
   }) => { localOnly: boolean };
   triggerValveSos: (options?: {
@@ -1026,7 +1026,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       registerM3: number;
       pumpedLitresToday: number;
       savedLitresToday: number;
-      source: "WhatsApp Photo" | "Manual Simulator";
+      source: "WhatsApp Photo" | "Manual Simulator" | "Live Vision OCR" | "Client OCR / Manual";
       confidencePct?: number;
     }): { localOnly: boolean } => {
       const nowLabel = new Date().toLocaleTimeString([], {
