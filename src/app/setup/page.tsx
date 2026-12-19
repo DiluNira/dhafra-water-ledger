@@ -114,21 +114,21 @@ export default function SetupPage() {
         "Content-Type": "application/json",
       };
       if (trimmed) {
-        headers.Authorization = `Bearer ${trimmed}`;
+        headers["X-Setup-Token"] = trimmed;
       }
 
       const res = await fetch("/api/admin/init-db", {
         method: "POST",
         headers,
         credentials: "include",
-        body: JSON.stringify(trimmed ? { secret: trimmed } : {}),
+        body: JSON.stringify({}),
       });
 
       const data = (await res.json()) as InitDbResponse;
       if (!res.ok || !data.ok) {
         setInitError(
           data.error ||
-            "Initialization failed. Sign in as Admin or provide AUTH_SECRET."
+            "Initialization failed. Sign in as Admin or provide a valid ADMIN_SETUP_TOKEN."
         );
         return;
       }
@@ -316,8 +316,8 @@ export default function SetupPage() {
               className="block text-sm font-semibold text-[var(--ink-primary)]"
             >
               {isAdmin
-                ? "AUTH_SECRET (optional — signed in as Admin)"
-                : "Admin AUTH_SECRET"}
+                ? "ADMIN_SETUP_TOKEN (optional — signed in as Admin)"
+                : "ADMIN_SETUP_TOKEN"}
             </label>
             <div className="relative">
               <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--ink-muted)]" />
@@ -327,7 +327,7 @@ export default function SetupPage() {
                 required={!isAdmin}
                 value={adminSecret}
                 onChange={(e) => setAdminSecret(e.target.value)}
-                placeholder="Enter AUTH_SECRET"
+                placeholder="Enter ADMIN_SETUP_TOKEN"
                 className="min-h-[54px] w-full rounded-xl border border-[var(--hairline)] bg-[var(--surface-subtle)] pl-11 pr-4 font-mono-tabular text-base text-[var(--ink-primary)] focus:border-[#C4A47C] focus:outline-none"
               />
             </div>

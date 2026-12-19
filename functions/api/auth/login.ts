@@ -13,12 +13,18 @@ import {
 import {
   PagesContext,
   buildCorsHeaders,
+  checkSlidingWindowLimit,
+  clearSlidingWindowLimit,
   getDatabaseMode,
+  getRequestClientIp,
   getSql,
+  hashRateLimitKey,
   normalizePhoneKey,
   parseJsonBody,
+  recordSlidingWindowAttempt,
   sanitizePhone,
   sanitizeText,
+  withRlsSql,
 } from "../../_lib/db";
 
 interface LoginBody {
@@ -45,6 +51,8 @@ interface BackoffEntry {
 }
 
 const MAX_FREE_FAILURES = 5;
+const DB_MAX_FAILED_LOGINS = 10;
+const DB_WINDOW_MINUTES = 15;
 const BASE_LOCKOUT_SEC = 15;
 const MAX_LOCKOUT_SEC = 300;
 const STALE_ENTRY_MS = 15 * 60_000;
@@ -52,14 +60,6 @@ const failureTracker = new Map<string, BackoffEntry>();
 
 export function _resetLoginBackoffForTests(): void {
   failureTracker.clear();
-}
-
-function getClientIp(request: Request): string {
-  return (
-    request.headers.get("CF-Connecting-IP")?.trim() ||
-    request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
-    "unknown"
-  );
 }
 
 function recordFailure(key: string, nowMs = Date.now()): number {
@@ -123,9 +123,39 @@ export async function onRequestPost(context: PagesContext) {
       );
     }
 
-    const ip = getClientIp(context.request);
-    const trackerKey = `${ip}:${phone ?? email}`;
+    const ip = getRequestClientIp(context.request);
+    const identifier = phone ?? email ?? "unknown";
+    const trackerKey = `${ip}:${identifier}`;
+    const dbBucketKey = await hashRateLimitKey(`dwl:login:${trackerKey}`);
+    const sql = getSql(context.env);
     const nowMs = Date.now();
+
+    // 1. Check DB-backed sliding-window failed-login limit (max 10 / 15 min)
+    const dbLimit = await checkSlidingWindowLimit(
+      sql,
+      dbBucketKey,
+      DB_MAX_FAILED_LOGINS,
+      DB_WINDOW_MINUTES,
+      false
+    );
+    if (!dbLimit.allowed) {
+      return Response.json(
+        {
+          ok: false,
+          error:
+            "Too many failed sign-in attempts. Please wait 15 minutes before trying again.",
+        },
+        {
+          status: 429,
+          headers: {
+            ...corsHeaders,
+            "Retry-After": String(dbLimit.retryAfterSec),
+          },
+        }
+      );
+    }
+
+    // 2. Check fast in-memory exponential backoff
     const existing = failureTracker.get(trackerKey);
     if (existing && existing.lockedUntil > nowMs) {
       const retryAfterSec = Math.max(
@@ -149,42 +179,45 @@ export async function onRequestPost(context: PagesContext) {
     }
 
     const database = getDatabaseMode(context.env);
-    const sql = getSql(context.env);
     let user: SessionUser | null = null;
 
     if (sql) {
       let rows: DbUserRow[];
       try {
-        rows = (await sql`
-          SELECT id, name, phone, email, password_hash, role, farm_id
-          FROM users
-          WHERE (${phone}::text IS NOT NULL AND phone = ${phone})
-             OR (${email}::text IS NOT NULL AND LOWER(email) = ${email})
-          LIMIT 1
-        `) as DbUserRow[];
+        const [resRows] = await withRlsSql(
+          sql,
+          { authLookup: true },
+          (txn) => [
+            txn`
+              SELECT id, name, phone, email, password_hash, role, farm_id
+              FROM users
+              WHERE (${phone}::text IS NOT NULL AND phone = ${phone})
+                 OR (${email}::text IS NOT NULL AND LOWER(email) = ${email})
+              LIMIT 1
+            `,
+          ]
+        );
+        rows = resRows as unknown as DbUserRow[];
       } catch {
-        rows = (await sql`
-          SELECT id, name, phone, email, password_hash, role
-          FROM users
-          WHERE (${phone}::text IS NOT NULL AND phone = ${phone})
-             OR (${email}::text IS NOT NULL AND LOWER(email) = ${email})
-          LIMIT 1
-        `) as DbUserRow[];
+        const [resRows] = await withRlsSql(
+          sql,
+          { authLookup: true },
+          (txn) => [
+            txn`
+              SELECT id, name, phone, email, password_hash, role
+              FROM users
+              WHERE (${phone}::text IS NOT NULL AND phone = ${phone})
+                 OR (${email}::text IS NOT NULL AND LOWER(email) = ${email})
+              LIMIT 1
+            `,
+          ]
+        );
+        rows = resRows as unknown as DbUserRow[];
       }
 
       const row = rows[0];
-      if (!row) {
-        const lockoutSec = recordFailure(trackerKey, nowMs);
-        const headers: Record<string, string> = { ...corsHeaders };
-        if (lockoutSec > 0) headers["Retry-After"] = String(lockoutSec);
-        return Response.json(
-          { ok: false, error: "Invalid phone/email or PIN/password." },
-          { status: lockoutSec > 0 ? 429 : 401, headers }
-        );
-      }
-
-      const valid = await verifyPassword(secret, row.password_hash);
-      if (!valid) {
+      if (!row || !(await verifyPassword(secret, row.password_hash))) {
+        await recordSlidingWindowAttempt(sql, dbBucketKey, DB_WINDOW_MINUTES);
         const lockoutSec = recordFailure(trackerKey, nowMs);
         const headers: Record<string, string> = { ...corsHeaders };
         if (lockoutSec > 0) headers["Retry-After"] = String(lockoutSec);
@@ -219,6 +252,7 @@ export async function onRequestPost(context: PagesContext) {
           (isAdminIdentity &&
             (await verifyPassword(secret, SEEDED_ADMIN_PASSWORD_HASH)));
         if (!valid) {
+          await recordSlidingWindowAttempt(sql, dbBucketKey, DB_WINDOW_MINUTES);
           const lockoutSec = recordFailure(trackerKey, nowMs);
           const headers: Record<string, string> = { ...corsHeaders };
           if (lockoutSec > 0) headers["Retry-After"] = String(lockoutSec);
@@ -238,6 +272,7 @@ export async function onRequestPost(context: PagesContext) {
       } else if (isAdminIdentity) {
         const valid = await verifyPassword(secret, SEEDED_ADMIN_PASSWORD_HASH);
         if (!valid) {
+          await recordSlidingWindowAttempt(sql, dbBucketKey, DB_WINDOW_MINUTES);
           const lockoutSec = recordFailure(trackerKey, nowMs);
           const headers: Record<string, string> = { ...corsHeaders };
           if (lockoutSec > 0) headers["Retry-After"] = String(lockoutSec);
@@ -253,9 +288,10 @@ export async function onRequestPost(context: PagesContext) {
           name: email ? email.split("@")[0] : "Farm Owner (Demo)",
           phone,
           email,
-          role: "owner",
+          role: "farmer",
         };
       } else {
+        await recordSlidingWindowAttempt(sql, dbBucketKey, DB_WINDOW_MINUTES);
         const lockoutSec = recordFailure(trackerKey, nowMs);
         const headers: Record<string, string> = { ...corsHeaders };
         if (lockoutSec > 0) headers["Retry-After"] = String(lockoutSec);
@@ -268,6 +304,7 @@ export async function onRequestPost(context: PagesContext) {
 
     // Clear failure backoff on successful sign-in
     failureTracker.delete(trackerKey);
+    await clearSlidingWindowLimit(sql, dbBucketKey);
 
     const token = await signSessionToken(user, context.env);
     const cookie = buildSessionCookie(token);

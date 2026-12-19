@@ -49,7 +49,7 @@ export interface AuthUser {
   name: string;
   phone: string | null;
   email: string | null;
-  role: "admin" | "owner" | "worker";
+  role: "admin" | "owner" | "farmer" | "worker";
   farmId?: string | null;
 }
 

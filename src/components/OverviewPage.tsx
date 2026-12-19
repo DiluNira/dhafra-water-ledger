@@ -57,9 +57,9 @@ const SEASON_OPTIONS: { id: SeasonMode; label: string }[] = [
 ];
 
 const LANG_OPTIONS: { id: WorkerLanguage; native: string; dir: "rtl" | "ltr" }[] = [
-  { id: "ur", native: "اردو", dir: "rtl" },
-  { id: "hi", native: "हिन्दी", dir: "ltr" },
-  { id: "ar", native: "العربية", dir: "rtl" },
+  { id: "ur", native: "Urdu · اردو", dir: "rtl" },
+  { id: "hi", native: "Hindi · हिन्दी", dir: "ltr" },
+  { id: "ar", native: "Arabic · العربية", dir: "rtl" },
   { id: "en", native: "EN", dir: "ltr" },
 ];
 
@@ -986,7 +986,7 @@ export default function OverviewPage() {
               <div
                 role="tablist"
                 aria-label="Worker language"
-                className="flex items-center gap-1"
+                className="flex flex-wrap items-center gap-1"
               >
                 {LANG_OPTIONS.map((opt) => {
                   const active = language === opt.id;

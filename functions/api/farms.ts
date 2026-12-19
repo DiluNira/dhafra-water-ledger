@@ -18,6 +18,7 @@ import {
   parseJsonBody,
   sanitizePhone,
   sanitizeText,
+  withRlsSql,
 } from "../_lib/db";
 
 const VALID_MODES = new Set<IrrigationMode>(["drip", "bubbler", "flood", "hose"]);
@@ -135,41 +136,50 @@ export async function onRequestGet(context: PagesContext) {
     const sql = getSql(context.env);
 
     if (sql) {
+      const rlsCtx = session
+        ? { userId: session.id, role: session.role, farmId: session.farmId ?? null }
+        : { userId: null, role: "public", farmId: null };
       let rows: FarmApiRecord[];
       try {
-        rows = (dataSourceParam
-          ? await sql`
-              SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
-                     language, worker_name, worker_phone, meter_id, admin_whatsapp,
-                     data_source, owner_user_id, created_at
-              FROM farms
-              WHERE data_source = ${dataSourceParam}
-              ORDER BY created_at ASC
-            `
-          : await sql`
-              SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
-                     language, worker_name, worker_phone, meter_id, admin_whatsapp,
-                     data_source, owner_user_id, created_at
-              FROM farms
-              ORDER BY created_at ASC
-            `) as FarmApiRecord[];
+        const [r] = await withRlsSql(sql, rlsCtx, (txn) => [
+          dataSourceParam
+            ? txn`
+                SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
+                       language, worker_name, worker_phone, meter_id, admin_whatsapp,
+                       data_source, owner_user_id, created_at
+                FROM farms
+                WHERE data_source = ${dataSourceParam}
+                ORDER BY created_at ASC
+              `
+            : txn`
+                SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
+                       language, worker_name, worker_phone, meter_id, admin_whatsapp,
+                       data_source, owner_user_id, created_at
+                FROM farms
+                ORDER BY created_at ASC
+              `,
+        ]);
+        rows = r as unknown as FarmApiRecord[];
       } catch {
-        rows = (dataSourceParam
-          ? await sql`
-              SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
-                     language, worker_name, worker_phone, meter_id, admin_whatsapp,
-                     data_source, created_at
-              FROM farms
-              WHERE data_source = ${dataSourceParam}
-              ORDER BY created_at ASC
-            `
-          : await sql`
-              SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
-                     language, worker_name, worker_phone, meter_id, admin_whatsapp,
-                     data_source, created_at
-              FROM farms
-              ORDER BY created_at ASC
-            `) as FarmApiRecord[];
+        const [r] = await withRlsSql(sql, rlsCtx, (txn) => [
+          dataSourceParam
+            ? txn`
+                SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
+                       language, worker_name, worker_phone, meter_id, admin_whatsapp,
+                       data_source, created_at
+                FROM farms
+                WHERE data_source = ${dataSourceParam}
+                ORDER BY created_at ASC
+              `
+            : txn`
+                SELECT id, slug, name, short_name, region, palm_count, mode, salinity,
+                       language, worker_name, worker_phone, meter_id, admin_whatsapp,
+                       data_source, created_at
+                FROM farms
+                ORDER BY created_at ASC
+              `,
+        ]);
+        rows = r as unknown as FarmApiRecord[];
       }
 
       const scopedRows =
@@ -351,36 +361,41 @@ export async function onRequestPost(context: PagesContext) {
     const sql = getSql(context.env);
 
     if (sql) {
+      const rlsCtx = { userId: auth.id, role: auth.role, farmId: auth.farmId ?? null };
       try {
-        await sql`
-          INSERT INTO farms (
-            id, slug, name, short_name, region, palm_count, mode, salinity,
-            language, worker_name, worker_phone, meter_id, admin_whatsapp,
-            data_source, owner_user_id, created_at
-          )
-          VALUES (
-            ${record.id}, ${record.slug}, ${record.name}, ${record.short_name},
-            ${record.region}, ${record.palm_count}, ${record.mode}, ${record.salinity},
-            ${record.language}, ${record.worker_name}, ${record.worker_phone},
-            ${record.meter_id}, ${record.admin_whatsapp}, ${record.data_source},
-            ${auth.id}, ${record.created_at}
-          )
-        `;
+        await withRlsSql(sql, rlsCtx, (txn) => [
+          txn`
+            INSERT INTO farms (
+              id, slug, name, short_name, region, palm_count, mode, salinity,
+              language, worker_name, worker_phone, meter_id, admin_whatsapp,
+              data_source, owner_user_id, created_at
+            )
+            VALUES (
+              ${record.id}, ${record.slug}, ${record.name}, ${record.short_name},
+              ${record.region}, ${record.palm_count}, ${record.mode}, ${record.salinity},
+              ${record.language}, ${record.worker_name}, ${record.worker_phone},
+              ${record.meter_id}, ${record.admin_whatsapp}, ${record.data_source},
+              ${auth.id}, ${record.created_at}
+            )
+          `,
+        ]);
       } catch {
-        await sql`
-          INSERT INTO farms (
-            id, slug, name, short_name, region, palm_count, mode, salinity,
-            language, worker_name, worker_phone, meter_id, admin_whatsapp,
-            data_source, created_at
-          )
-          VALUES (
-            ${record.id}, ${record.slug}, ${record.name}, ${record.short_name},
-            ${record.region}, ${record.palm_count}, ${record.mode}, ${record.salinity},
-            ${record.language}, ${record.worker_name}, ${record.worker_phone},
-            ${record.meter_id}, ${record.admin_whatsapp}, ${record.data_source},
-            ${record.created_at}
-          )
-        `;
+        await withRlsSql(sql, rlsCtx, (txn) => [
+          txn`
+            INSERT INTO farms (
+              id, slug, name, short_name, region, palm_count, mode, salinity,
+              language, worker_name, worker_phone, meter_id, admin_whatsapp,
+              data_source, created_at
+            )
+            VALUES (
+              ${record.id}, ${record.slug}, ${record.name}, ${record.short_name},
+              ${record.region}, ${record.palm_count}, ${record.mode}, ${record.salinity},
+              ${record.language}, ${record.worker_name}, ${record.worker_phone},
+              ${record.meter_id}, ${record.admin_whatsapp}, ${record.data_source},
+              ${record.created_at}
+            )
+          `,
+        ]);
       }
     } else {
       fallbackFarms.push(record);

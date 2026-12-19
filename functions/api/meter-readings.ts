@@ -13,6 +13,7 @@ import {
   parseDataSource,
   parseJsonBody,
   sanitizeText,
+  withRlsSql,
 } from "../_lib/db";
 
 const CORS_HEADERS = buildCorsHeaders("GET, POST, OPTIONS");
@@ -90,44 +91,51 @@ export async function onRequestGet(context: PagesContext) {
       );
     }
 
+    const session = await requireAuthOrBearer(context.request, context.env);
     const database = getDatabaseMode(context.env);
     const sql = getSql(context.env);
 
     if (sql) {
-      const rows = (farmId && dataSourceParam
-        ? await sql`
-            SELECT id, farm_id, meter_id, register_m3, pumped_litres, saved_litres,
-                   source, data_source, recorded_at
-            FROM meter_readings
-            WHERE farm_id = ${farmId} AND data_source = ${dataSourceParam}
-            ORDER BY recorded_at DESC
-            LIMIT 50
-          `
-        : farmId
-          ? await sql`
+      const rlsCtx = session
+        ? { userId: session.id, role: session.role, farmId: session.farmId ?? null }
+        : { userId: null, role: "public", farmId: null };
+      const [rawRows] = await withRlsSql(sql, rlsCtx, (txn) => [
+        farmId && dataSourceParam
+          ? txn`
               SELECT id, farm_id, meter_id, register_m3, pumped_litres, saved_litres,
                      source, data_source, recorded_at
               FROM meter_readings
-              WHERE farm_id = ${farmId}
+              WHERE farm_id = ${farmId} AND data_source = ${dataSourceParam}
               ORDER BY recorded_at DESC
               LIMIT 50
             `
-          : dataSourceParam
-            ? await sql`
+          : farmId
+            ? txn`
                 SELECT id, farm_id, meter_id, register_m3, pumped_litres, saved_litres,
                        source, data_source, recorded_at
                 FROM meter_readings
-                WHERE data_source = ${dataSourceParam}
+                WHERE farm_id = ${farmId}
                 ORDER BY recorded_at DESC
-                LIMIT 100
+                LIMIT 50
               `
-            : await sql`
-                SELECT id, farm_id, meter_id, register_m3, pumped_litres, saved_litres,
-                       source, data_source, recorded_at
-                FROM meter_readings
-                ORDER BY recorded_at DESC
-                LIMIT 100
-              `) as MeterReadingRecord[];
+            : dataSourceParam
+              ? txn`
+                  SELECT id, farm_id, meter_id, register_m3, pumped_litres, saved_litres,
+                         source, data_source, recorded_at
+                  FROM meter_readings
+                  WHERE data_source = ${dataSourceParam}
+                  ORDER BY recorded_at DESC
+                  LIMIT 100
+                `
+              : txn`
+                  SELECT id, farm_id, meter_id, register_m3, pumped_litres, saved_litres,
+                         source, data_source, recorded_at
+                  FROM meter_readings
+                  ORDER BY recorded_at DESC
+                  LIMIT 100
+                `,
+      ]);
+      const rows = rawRows as unknown as MeterReadingRecord[];
 
       return Response.json(
         { ok: true, database, count: rows.length, readings: rows },
@@ -244,17 +252,23 @@ export async function onRequestPost(context: PagesContext) {
     }
 
     if (sql) {
-      await sql`
-        INSERT INTO meter_readings (
-          id, farm_id, meter_id, register_m3, pumped_litres, saved_litres,
-          source, data_source, recorded_at
-        )
-        VALUES (
-          ${reading.id}, ${reading.farm_id}, ${reading.meter_id},
-          ${reading.register_m3}, ${reading.pumped_litres}, ${reading.saved_litres},
-          ${reading.source}, ${reading.data_source}, ${reading.recorded_at}
-        )
-      `;
+      await withRlsSql(
+        sql,
+        { userId: auth.id, role: hasBearer ? "admin" : auth.role, farmId: auth.farmId ?? null },
+        (txn) => [
+          txn`
+            INSERT INTO meter_readings (
+              id, farm_id, meter_id, register_m3, pumped_litres, saved_litres,
+              source, data_source, recorded_at
+            )
+            VALUES (
+              ${reading.id}, ${reading.farm_id}, ${reading.meter_id},
+              ${reading.register_m3}, ${reading.pumped_litres}, ${reading.saved_litres},
+              ${reading.source}, ${reading.data_source}, ${reading.recorded_at}
+            )
+          `,
+        ]
+      );
     }
 
     return Response.json(

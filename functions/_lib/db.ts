@@ -1,4 +1,4 @@
-import { neon, NeonQueryFunction } from "@neondatabase/serverless";
+import { neon, NeonQueryFunction, NeonQueryFunctionInTransaction, NeonQueryInTransaction } from "@neondatabase/serverless";
 
 export type DataSource = "real" | "test" | "simulated";
 
@@ -15,6 +15,9 @@ export interface PagesEnv {
   WHATSAPP_APP_SECRET?: string;
   ADMIN_WHATSAPP_NUMBER?: string;
   GEMINI_API_KEY?: string;
+  TRANSLATE_API_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  ADMIN_SETUP_TOKEN?: string;
   CRON_SECRET?: string;
   [key: string]: string | undefined;
 }
@@ -82,7 +85,7 @@ export function buildCorsHeaders(
   return {
     "Access-Control-Allow-Origin": resolveAllowedCorsOrigin(request),
     "Access-Control-Allow-Methods": methods,
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Setup-Token",
     "Vary": "Origin",
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-store",
@@ -231,4 +234,175 @@ export async function parseJsonBody<T = Record<string, unknown>>(
   }
 
   return { ok: true, data: parsed as T };
+}
+
+export interface RlsSessionContext {
+  userId?: string | null;
+  role?: string | null;
+  farmId?: string | null;
+  authLookup?: boolean;
+}
+
+export type NeonTxn = NeonQueryFunctionInTransaction<false, false>;
+
+/**
+ * Executes one or more SQL queries inside a single Postgres transaction with
+ * transaction-local RLS session variables (`set_config(..., true)`):
+ *   - app.user_id
+ *   - app.user_role
+ *   - app.farm_id
+ *   - app.auth_lookup
+ *
+ * Returns the array of query result sets corresponding to `buildQueries(txn)`
+ * (excluding the initial `set_config` statement).
+ */
+export async function withRlsSql(
+  sql: NeonSql,
+  session: RlsSessionContext | null | undefined,
+  buildQueries: (txn: NeonTxn) => NeonQueryInTransaction[]
+): Promise<Record<string, unknown>[][]> {
+  const userId = session?.userId ?? "";
+  const userRole = session?.role ?? "";
+  const farmId = session?.farmId ?? "";
+  const authLookup = session?.authLookup ? "1" : "0";
+
+  const results = await sql.transaction((txn) => [
+    txn`SELECT
+      set_config('app.user_id', ${userId}, true),
+      set_config('app.user_role', ${userRole}, true),
+      set_config('app.farm_id', ${farmId}, true),
+      set_config('app.auth_lookup', ${authLookup}, true)`,
+    ...buildQueries(txn),
+  ]);
+
+  return results.slice(1) as Record<string, unknown>[][];
+}
+
+/**
+ * Convenience wrapper that resolves the Neon client from `env` and runs
+ * `buildQueries` inside a transaction-local RLS context. Returns `null` when
+ * `DATABASE_URL` is not configured (`demo_fallback`).
+ */
+export async function withRlsContext(
+  env: PagesEnv | undefined,
+  session: RlsSessionContext | null | undefined,
+  buildQueries: (txn: NeonTxn) => NeonQueryInTransaction[]
+): Promise<Record<string, unknown>[][] | null> {
+  const sql = getSql(env);
+  if (!sql) return null;
+  return withRlsSql(sql, session, buildQueries);
+}
+
+// ============================================================================
+// DB-BACKED SLIDING-WINDOW RATE LIMITER (with in-memory demo_fallback)
+// ============================================================================
+
+const inMemoryAuthLimits = new Map<string, number[]>();
+
+export function _resetDbRateLimitsForTests(): void {
+  inMemoryAuthLimits.clear();
+}
+
+export function getRequestClientIp(request: Request): string {
+  return (
+    request.headers.get("CF-Connecting-IP")?.trim() ||
+    request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
+    "unknown"
+  );
+}
+
+export async function hashRateLimitKey(raw: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", textEncoder.encode(raw));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 48);
+}
+
+export async function checkSlidingWindowLimit(
+  sql: NeonSql | null,
+  bucketKey: string,
+  maxAttempts: number,
+  windowMinutes: number,
+  recordNow: boolean
+): Promise<{ allowed: boolean; count: number; retryAfterSec: number }> {
+  const windowMs = windowMinutes * 60_000;
+  const now = Date.now();
+
+  if (sql) {
+    try {
+      const rows = (await sql`
+        SELECT COUNT(*)::int AS cnt
+        FROM auth_rate_limits
+        WHERE bucket_key = ${bucketKey}
+          AND created_at > NOW() - (${windowMinutes} * INTERVAL '1 minute')
+      `) as Array<{ cnt: number }>;
+      const count = Number(rows[0]?.cnt ?? 0);
+      if (count >= maxAttempts) {
+        return { allowed: false, count, retryAfterSec: windowMinutes * 60 };
+      }
+      if (recordNow) {
+        await sql`
+          INSERT INTO auth_rate_limits (bucket_key) VALUES (${bucketKey})
+        `;
+        // Best-effort opportunistic prune of entries older than 24h
+        await sql`
+          DELETE FROM auth_rate_limits WHERE created_at < NOW() - INTERVAL '24 hours'
+        `.catch(() => {});
+        return { allowed: true, count: count + 1, retryAfterSec: 0 };
+      }
+      return { allowed: true, count, retryAfterSec: 0 };
+    } catch {
+      // Fall back to in-memory if table not initialized yet
+    }
+  }
+
+  const cutoff = now - windowMs;
+  const fresh = (inMemoryAuthLimits.get(bucketKey) ?? []).filter((t) => t > cutoff);
+  if (fresh.length >= maxAttempts) {
+    const oldest = fresh[0] ?? now;
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+    inMemoryAuthLimits.set(bucketKey, fresh);
+    return { allowed: false, count: fresh.length, retryAfterSec };
+  }
+  if (recordNow) {
+    fresh.push(now);
+    inMemoryAuthLimits.set(bucketKey, fresh);
+  }
+  return { allowed: true, count: fresh.length, retryAfterSec: 0 };
+}
+
+export async function recordSlidingWindowAttempt(
+  sql: NeonSql | null,
+  bucketKey: string,
+  windowMinutes: number
+): Promise<void> {
+  const windowMs = windowMinutes * 60_000;
+  const now = Date.now();
+  if (sql) {
+    try {
+      await sql`INSERT INTO auth_rate_limits (bucket_key) VALUES (${bucketKey})`;
+      return;
+    } catch {
+      // Fall through to in-memory
+    }
+  }
+  const cutoff = now - windowMs;
+  const fresh = (inMemoryAuthLimits.get(bucketKey) ?? []).filter((t) => t > cutoff);
+  fresh.push(now);
+  inMemoryAuthLimits.set(bucketKey, fresh);
+}
+
+export async function clearSlidingWindowLimit(
+  sql: NeonSql | null,
+  bucketKey: string
+): Promise<void> {
+  inMemoryAuthLimits.delete(bucketKey);
+  if (sql) {
+    try {
+      await sql`DELETE FROM auth_rate_limits WHERE bucket_key = ${bucketKey}`;
+    } catch {
+      // Ignore if table not initialized
+    }
+  }
 }

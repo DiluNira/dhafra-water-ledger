@@ -10,6 +10,7 @@ import {
   parseDataSource,
   parseJsonBody,
   sanitizeText,
+  withRlsSql,
 } from "../_lib/db";
 
 const CORS_HEADERS = buildCorsHeaders("GET, POST, PATCH, OPTIONS");
@@ -81,24 +82,31 @@ export async function onRequestGet(context: PagesContext) {
       );
     }
 
+    const session = await requireAuthOrBearer(context.request, context.env);
     const database = getDatabaseMode(context.env);
     const sql = getSql(context.env);
 
     if (sql) {
-      const rows = (farmId
-        ? await sql`
-            SELECT id, farm_id, zone, issue, matched_supplier, status, data_source, created_at
-            FROM valve_sos_alerts
-            WHERE farm_id = ${farmId}
-            ORDER BY created_at DESC
-            LIMIT 50
-          `
-        : await sql`
-            SELECT id, farm_id, zone, issue, matched_supplier, status, data_source, created_at
-            FROM valve_sos_alerts
-            ORDER BY created_at DESC
-            LIMIT 50
-          `) as SosAlertRecord[];
+      const rlsCtx = session
+        ? { userId: session.id, role: session.role, farmId: session.farmId ?? null }
+        : { userId: null, role: "public", farmId: null };
+      const [rawRows] = await withRlsSql(sql, rlsCtx, (txn) => [
+        farmId
+          ? txn`
+              SELECT id, farm_id, zone, issue, matched_supplier, status, data_source, created_at
+              FROM valve_sos_alerts
+              WHERE farm_id = ${farmId}
+              ORDER BY created_at DESC
+              LIMIT 50
+            `
+          : txn`
+              SELECT id, farm_id, zone, issue, matched_supplier, status, data_source, created_at
+              FROM valve_sos_alerts
+              ORDER BY created_at DESC
+              LIMIT 50
+            `,
+      ]);
+      const rows = rawRows as unknown as SosAlertRecord[];
 
       const filtered = rows.filter((row) => {
         if (statusParam && row.status !== statusParam) return false;
@@ -196,16 +204,22 @@ export async function onRequestPost(context: PagesContext) {
     }
 
     if (sql) {
-      await sql`
-        INSERT INTO valve_sos_alerts (
-          id, farm_id, zone, issue, matched_supplier, status, data_source, created_at
-        )
-        VALUES (
-          ${alert.id}, ${alert.farm_id}, ${alert.zone}, ${alert.issue},
-          ${alert.matched_supplier}, ${alert.status}, ${alert.data_source},
-          ${alert.created_at}
-        )
-      `;
+      await withRlsSql(
+        sql,
+        { userId: auth.id, role: hasBearer ? "admin" : auth.role, farmId: auth.farmId ?? null },
+        (txn) => [
+          txn`
+            INSERT INTO valve_sos_alerts (
+              id, farm_id, zone, issue, matched_supplier, status, data_source, created_at
+            )
+            VALUES (
+              ${alert.id}, ${alert.farm_id}, ${alert.zone}, ${alert.issue},
+              ${alert.matched_supplier}, ${alert.status}, ${alert.data_source},
+              ${alert.created_at}
+            )
+          `,
+        ]
+      );
     } else {
       demoSosAlerts.unshift(alert);
       if (demoSosAlerts.length > 50) demoSosAlerts.length = 50;
@@ -267,12 +281,18 @@ export async function onRequestPatch(context: PagesContext) {
       let targetFarmId = farmId;
       if (id) {
         if (sql) {
-          const existing = (await sql`
-            SELECT farm_id
-            FROM valve_sos_alerts
-            WHERE id = ${id}
-            LIMIT 1
-          `) as Array<{ farm_id: string }>;
+          const [existing] = (await withRlsSql(
+            sql,
+            { userId: auth.id, role: auth.role, farmId: auth.farmId ?? null },
+            (txn) => [
+              txn`
+                SELECT farm_id
+                FROM valve_sos_alerts
+                WHERE id = ${id}
+                LIMIT 1
+              `,
+            ]
+          )) as unknown as [Array<{ farm_id: string }>];
           targetFarmId = existing[0]?.farm_id ?? "";
         } else {
           const existing = demoSosAlerts.find((item) => item.id === id);
@@ -295,19 +315,26 @@ export async function onRequestPatch(context: PagesContext) {
     }
 
     if (sql) {
-      const updated = (id
-        ? await sql`
-            UPDATE valve_sos_alerts
-            SET status = ${status}
-            WHERE id = ${id}
-            RETURNING id, farm_id, zone, issue, matched_supplier, status, data_source, created_at
-          `
-        : await sql`
-            UPDATE valve_sos_alerts
-            SET status = ${status}
-            WHERE farm_id = ${farmId} AND status <> 'resolved'
-            RETURNING id, farm_id, zone, issue, matched_supplier, status, data_source, created_at
-          `) as SosAlertRecord[];
+      const [rawUpdated] = await withRlsSql(
+        sql,
+        { userId: auth.id, role: hasBearer ? "admin" : auth.role, farmId: auth.farmId ?? null },
+        (txn) => [
+          id
+            ? txn`
+                UPDATE valve_sos_alerts
+                SET status = ${status}
+                WHERE id = ${id}
+                RETURNING id, farm_id, zone, issue, matched_supplier, status, data_source, created_at
+              `
+            : txn`
+                UPDATE valve_sos_alerts
+                SET status = ${status}
+                WHERE farm_id = ${farmId} AND status <> 'resolved'
+                RETURNING id, farm_id, zone, issue, matched_supplier, status, data_source, created_at
+              `,
+        ]
+      );
+      const updated = rawUpdated as unknown as SosAlertRecord[];
 
       return Response.json(
         { ok: true, database, updatedCount: updated.length, alerts: updated },

@@ -2,11 +2,12 @@ import {
   DEFAULT_ADMIN_WHATSAPP,
   getAdminWhatsAppConfig,
   isConfiguredDatabaseUrl,
+  withRlsSql,
   type NeonSql,
   type PagesEnv,
 } from "./db";
 
-export type UserRole = "admin" | "owner" | "worker";
+export type UserRole = "admin" | "owner" | "farmer" | "worker";
 
 export interface SessionUser {
   id: string;
@@ -282,6 +283,7 @@ export async function verifySessionToken(
     const role: UserRole =
       parsed.role === "admin" ||
       parsed.role === "owner" ||
+      parsed.role === "farmer" ||
       parsed.role === "worker"
         ? parsed.role
         : "owner";
@@ -451,12 +453,18 @@ export async function verifyFarmOwnership(
   }
   if (sql) {
     try {
-      const rows = (await sql`
-        SELECT id, slug, owner_user_id
-        FROM farms
-        WHERE id = ${farmId} OR slug = ${farmId}
-        LIMIT 1
-      `) as Array<{ id: string; slug?: string | null; owner_user_id?: string | null }>;
+      const [rows] = (await withRlsSql(
+        sql,
+        { userId: session.id, role: session.role, farmId: session.farmId ?? null },
+        (txn) => [
+          txn`
+            SELECT id, slug, owner_user_id
+            FROM farms
+            WHERE id = ${farmId} OR slug = ${farmId}
+            LIMIT 1
+          `,
+        ]
+      )) as unknown as [Array<{ id: string; slug?: string | null; owner_user_id?: string | null }>];
       if (rows.length === 0) {
         return false;
       }

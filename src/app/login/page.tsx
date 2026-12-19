@@ -16,10 +16,16 @@ import {
   User,
 } from "lucide-react";
 import { EmblemChip, RubElHizbCorner } from "@/components/EmblemUI";
+import TurnstileWidget from "@/components/TurnstileWidget";
 import { AuthUser, useAppState } from "@/context/AppStateContext";
 
 type AuthMode = "signin" | "register";
 type CredentialTab = "phone" | "email";
+
+const TURNSTILE_SITE_KEY = (
+  process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? ""
+).trim();
+const IS_DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -32,8 +38,11 @@ export default function LoginPage() {
   const [pin, setPin] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
 
-  // Human verification & legal consent state
+  // Cloudflare Turnstile + replay-proof fallback challenge & legal consent state
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
   const [challengePrompt, setChallengePrompt] = useState("");
   const [challengeToken, setChallengeToken] = useState("");
   const [challengeAnswer, setChallengeAnswer] = useState("");
@@ -46,6 +55,7 @@ export default function LoginPage() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const loadHumanChallenge = useCallback(async () => {
+    if (TURNSTILE_SITE_KEY) return;
     setLoadingChallenge(true);
     setChallengeAnswer("");
     try {
@@ -76,13 +86,30 @@ export default function LoginPage() {
     setSuccessMsg(null);
 
     if (authMode === "register") {
+      if (tab === "email") {
+        if (password.trim().length < 8) {
+          setError("Password must be at least 8 characters.");
+          return;
+        }
+        if (password !== confirmPassword) {
+          setError("Passwords do not match. Please re-enter to confirm.");
+          return;
+        }
+      }
       if (!acceptedPrivacy) {
         setError(
           "Please review and accept the Privacy Policy before creating an account."
         );
         return;
       }
-      if (!challengeToken || !challengeAnswer.trim()) {
+      if (TURNSTILE_SITE_KEY) {
+        if (!turnstileToken) {
+          setError(
+            "Please complete the Cloudflare Turnstile check to confirm you are a real person."
+          );
+          return;
+        }
+      } else if (!challengeToken || !challengeAnswer.trim()) {
         setError(
           "Please solve the human verification question to confirm you are a real person."
         );
@@ -99,8 +126,11 @@ export default function LoginPage() {
         authMode === "register"
           ? {
               name,
-              challengeToken,
-              challengeAnswer: challengeAnswer.trim(),
+              turnstileToken: TURNSTILE_SITE_KEY ? turnstileToken : undefined,
+              challengeToken: TURNSTILE_SITE_KEY ? undefined : challengeToken,
+              challengeAnswer: TURNSTILE_SITE_KEY
+                ? undefined
+                : challengeAnswer.trim(),
               acceptedPrivacy,
               website: honeypot,
             }
@@ -127,7 +157,12 @@ export default function LoginPage() {
       if (!res.ok || !data.ok || !data.user) {
         setError(data.error || "Sign in failed. Please check your details.");
         if (authMode === "register") {
-          void loadHumanChallenge();
+          if (TURNSTILE_SITE_KEY) {
+            setTurnstileToken("");
+            setTurnstileResetSignal((n) => n + 1);
+          } else {
+            void loadHumanChallenge();
+          }
         }
         return;
       }
@@ -140,6 +175,7 @@ export default function LoginPage() {
       );
       setPin("");
       setPassword("");
+      setConfirmPassword("");
       setTimeout(() => {
         router.push("/");
       }, 600);
@@ -149,6 +185,11 @@ export default function LoginPage() {
       setSubmitting(false);
     }
   }
+
+  // Strictly gate demo quick-fill: ONLY when explicitly enabled via NEXT_PUBLIC_DEMO_MODE=true,
+  // NEVER on live neon_live, NEVER on the Register tab, and NEVER expose Super Admin credentials.
+  const showDemoQuickFill =
+    IS_DEMO_MODE && databaseMode !== "neon_live" && authMode === "signin";
 
   return (
     <div className="space-y-6">
@@ -204,14 +245,15 @@ export default function LoginPage() {
             <EmblemChip variant="emerald">
               Role: {authUser.role.toUpperCase()}
             </EmblemChip>
-            <EmblemChip
-              variant={databaseMode === "neon_live" ? "water" : "gold"}
-            >
-              <Database className="w-3 h-3 inline mr-1" />
-              {databaseMode === "neon_live"
-                ? "Neon Postgres Live"
-                : "Demo Fallback Mode"}
-            </EmblemChip>
+            {authUser.role === "admin" && (
+              <Link
+                href="/setup"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--hairline)] px-3 py-1 text-xs font-semibold text-[#1D6FA5] hover:underline dark:text-[#2E93D6]"
+              >
+                <Database className="h-3 w-3" />
+                <span>Admin DB Setup</span>
+              </Link>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
@@ -303,51 +345,48 @@ export default function LoginPage() {
             </button>
           </div>
 
-          {/* Quick Multi-Tenant Demo Account Switcher */}
-          <div className="rounded-2xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-3.5 space-y-2.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              Demo Accounts (1-Tap Fill · Multi-Tenant)
-            </p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {[
-                {
-                  label: "Super Admin",
-                  sub: "All farms",
-                  email: "admin@dhafra.ae",
-                },
-                {
-                  label: "Al Mazrouei",
-                  sub: "Farm owner",
-                  email: "almazrouei@dhafra.ae",
-                },
-                {
-                  label: "Al Mansoori",
-                  sub: "Farm owner",
-                  email: "almansoori@dhafra.ae",
-                },
-              ].map((acct) => (
-                <button
-                  key={acct.email}
-                  type="button"
-                  onClick={() => {
-                    setAuthMode("signin");
-                    setTab("email");
-                    setEmail(acct.email);
-                    setPassword("Dhafra2026!");
-                    setError(null);
-                  }}
-                  className="rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-3 py-2 text-left transition-colors hover:border-[#C4A47C]"
-                >
-                  <span className="block text-xs font-semibold text-[var(--ink-primary)]">
-                    {acct.label}
-                  </span>
-                  <span className="block text-[10px] text-[var(--ink-muted)]">
-                    {acct.sub}
-                  </span>
-                </button>
-              ))}
+          {/* Non-admin Demo Quick-Fill: strictly gated behind NEXT_PUBLIC_DEMO_MODE=true & non-live DB & Sign In tab */}
+          {showDemoQuickFill && (
+            <div className="rounded-2xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-3.5 space-y-2.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                Demo Farmer Accounts (Local Preview)
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {[
+                  {
+                    label: "Al Mazrouei",
+                    sub: "Farm owner",
+                    email: "almazrouei@dhafra.ae",
+                  },
+                  {
+                    label: "Al Mansoori",
+                    sub: "Farm owner",
+                    email: "almansoori@dhafra.ae",
+                  },
+                ].map((acct) => (
+                  <button
+                    key={acct.email}
+                    type="button"
+                    onClick={() => {
+                      setAuthMode("signin");
+                      setTab("email");
+                      setEmail(acct.email);
+                      setPassword("Dhafra2026!");
+                      setError(null);
+                    }}
+                    className="rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-3 py-2 text-left transition-colors hover:border-[#C4A47C]"
+                  >
+                    <span className="block text-xs font-semibold text-[var(--ink-primary)]">
+                      {acct.label}
+                    </span>
+                    <span className="block text-[10px] text-[var(--ink-muted)]">
+                      {acct.sub}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Invisible anti-bot honeypot field */}
@@ -418,7 +457,7 @@ export default function LoginPage() {
                     htmlFor="auth-pin"
                     className="block text-sm font-semibold text-[var(--ink-primary)]"
                   >
-                    PIN
+                    PIN (4–6 digits)
                   </label>
                   <div className="relative">
                     <KeyRound className="w-5 h-5 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -467,70 +506,119 @@ export default function LoginPage() {
                     htmlFor="auth-password"
                     className="block text-sm font-semibold text-[var(--ink-primary)]"
                   >
-                    Password
+                    {authMode === "register"
+                      ? "Password (min 8 characters)"
+                      : "Password"}
                   </label>
                   <div className="relative">
                     <KeyRound className="w-5 h-5 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       id="auth-password"
                       type="password"
-                      minLength={4}
+                      minLength={authMode === "register" ? 8 : 4}
+                      autoComplete={
+                        authMode === "register"
+                          ? "new-password"
+                          : "current-password"
+                      }
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter password"
+                      placeholder={
+                        authMode === "register"
+                          ? "At least 8 characters"
+                          : "Enter password"
+                      }
                       className="w-full min-h-[54px] pl-11 pr-4 text-base rounded-xl bg-[var(--surface-subtle)] border border-[var(--hairline)] text-[var(--ink-primary)] focus:outline-none focus:border-[#C4A47C]"
                     />
                   </div>
                 </div>
+
+                {authMode === "register" && (
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="auth-confirm-password"
+                      className="block text-sm font-semibold text-[var(--ink-primary)]"
+                    >
+                      Confirm Password
+                    </label>
+                    <div className="relative">
+                      <KeyRound className="w-5 h-5 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="auth-confirm-password"
+                        type="password"
+                        minLength={8}
+                        autoComplete="new-password"
+                        required
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Re-enter password"
+                        className="w-full min-h-[54px] pl-11 pr-4 text-base rounded-xl bg-[var(--surface-subtle)] border border-[var(--hairline)] text-[var(--ink-primary)] focus:outline-none focus:border-[#C4A47C]"
+                      />
+                    </div>
+                  </div>
+                )}
               </>
             )}
 
             {authMode === "register" && (
               <>
-                {/* Human Verification (Anti-Bot) Challenge */}
+                {/* Anti-Bot Verification: Cloudflare Turnstile primary, hardened replay-proof check fallback */}
                 <div className="rounded-xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
                       <ShieldCheck className="h-4 w-4 text-[#157347] dark:text-[#34D399]" />
                       <span>Human Verification</span>
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => void loadHumanChallenge()}
-                      disabled={loadingChallenge}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[#1D6FA5] hover:underline dark:text-[#2E93D6]"
-                    >
-                      <RefreshCw
-                        className={`h-3 w-3 ${loadingChallenge ? "animate-spin" : ""}`}
-                      />
-                      <span>New question</span>
-                    </button>
+                    {!TURNSTILE_SITE_KEY && (
+                      <button
+                        type="button"
+                        onClick={() => void loadHumanChallenge()}
+                        disabled={loadingChallenge}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[#1D6FA5] hover:underline dark:text-[#2E93D6]"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 ${loadingChallenge ? "animate-spin" : ""}`}
+                        />
+                        <span>New question</span>
+                      </button>
+                    )}
                   </div>
-                  <div className="flex items-center gap-3">
-                    <label
-                      htmlFor="dwl-human-answer"
-                      className="font-mono-tabular text-sm font-semibold text-[var(--ink-primary)] shrink-0"
-                    >
-                      {loadingChallenge
-                        ? "Loading check..."
-                        : challengePrompt || 'Tap "New question"'}
-                    </label>
-                    <input
-                      id="dwl-human-answer"
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      required
-                      autoComplete="off"
-                      value={challengeAnswer}
-                      onChange={(e) =>
-                        setChallengeAnswer(e.target.value.replace(/[^\d-]/g, ""))
-                      }
-                      placeholder="Answer"
-                      className="min-h-[44px] w-24 rounded-lg border border-[var(--hairline)] bg-[var(--surface)] px-3 font-mono-tabular text-base font-semibold text-[var(--ink-primary)] focus:outline-none focus:border-[#C4A47C]"
+
+                  {TURNSTILE_SITE_KEY ? (
+                    <TurnstileWidget
+                      siteKey={TURNSTILE_SITE_KEY}
+                      onToken={setTurnstileToken}
+                      resetSignal={turnstileResetSignal}
                     />
-                  </div>
+                  ) : (
+                    <div className="flex items-center gap-3">
+                      <label
+                        htmlFor="dwl-human-answer"
+                        className="font-mono-tabular text-sm font-semibold text-[var(--ink-primary)] shrink-0"
+                      >
+                        {loadingChallenge
+                          ? "Loading check..."
+                          : challengePrompt || 'Tap "New question"'}
+                      </label>
+                      <input
+                        id="dwl-human-answer"
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        required
+                        autoComplete="off"
+                        value={challengeAnswer}
+                        onChange={(e) =>
+                          setChallengeAnswer(
+                            e.target.value.replace(/[^\d-]/g, "")
+                          )
+                        }
+                        placeholder="Answer"
+                        className="min-h-[44px] w-24 rounded-lg border border-[var(--hairline)] bg-[var(--surface)] px-3 font-mono-tabular text-base font-semibold text-[var(--ink-primary)] focus:outline-none focus:border-[#C4A47C]"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* Mandatory Privacy Policy Consent Checkbox */}
@@ -590,35 +678,22 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <div className="pt-3 border-t border-[var(--hairline-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+          <div className="pt-3 border-t border-[var(--hairline-subtle)] flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-[#157347] dark:text-[#34D399]" />
               <span>Encrypted session · HttpOnly cookie</span>
             </span>
-            <EmblemChip
-              variant={databaseMode === "neon_live" ? "water" : "gold"}
-            >
-              {databaseMode === "neon_live" ? "Neon Live" : "Demo Fallback"}
-            </EmblemChip>
           </div>
         </section>
       )}
 
-      {/* Subtle footer links to Privacy Policy & Team Database Setup */}
-      <div className="pt-1 flex items-center justify-center gap-4 text-xs font-medium text-[var(--ink-muted)]">
+      {/* Privacy Policy Footer Link */}
+      <div className="pt-1 flex items-center justify-center text-xs font-medium text-[var(--ink-muted)]">
         <Link
           href="/privacy"
           className="transition-colors hover:text-[#1D6FA5] dark:hover:text-[#2E93D6] hover:underline underline-offset-4"
         >
           Privacy Policy
-        </Link>
-        <span aria-hidden="true">·</span>
-        <Link
-          href="/setup"
-          className="inline-flex items-center gap-1.5 transition-colors hover:text-[#1D6FA5] dark:hover:text-[#2E93D6]"
-        >
-          <Database className="h-3.5 w-3.5" />
-          <span>Team Database Setup</span>
         </Link>
       </div>
     </div>

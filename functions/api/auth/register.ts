@@ -11,14 +11,22 @@ import {
 import {
   PagesContext,
   buildCorsHeaders,
+  checkSlidingWindowLimit,
   getDatabaseMode,
+  getRequestClientIp,
   getSql,
+  hashRateLimitKey,
   normalizePhoneKey,
   parseJsonBody,
   sanitizePhone,
   sanitizeText,
+  withRlsSql,
 } from "../../_lib/db";
-import { verifyHumanChallenge } from "./challenge";
+import {
+  consumeChallengeNonce,
+  verifyHumanChallenge,
+  verifyTurnstileToken,
+} from "./challenge";
 
 interface RegisterBody {
   name?: string;
@@ -29,11 +37,15 @@ interface RegisterBody {
   role?: string;
   inviteCode?: string;
   invite_code?: string;
+  turnstileToken?: string;
   challengeToken?: string;
   challengeAnswer?: string | number;
   acceptedPrivacy?: boolean;
   website?: string;
 }
+
+const REGISTER_MAX_ATTEMPTS = 5;
+const REGISTER_WINDOW_MINUTES = 15;
 
 function timingSafeEqual(a: string, b: string): boolean {
   const enc = new TextEncoder();
@@ -69,8 +81,36 @@ export async function onRequestPost(context: PagesContext) {
     }
 
     const body = parsed.data;
+    const sql = getSql(context.env);
+    const clientIp = getRequestClientIp(context.request);
 
-    // Anti-bot & consent gate: allow admin, valid INVITE_CODE, OR verified human + Privacy Policy consent
+    // 1. DB-backed sliding-window rate limit: max 5 registrations per hashed IP per 15 min
+    const ipHash = await hashRateLimitKey(`dwl:reg:${clientIp}`);
+    const rl = await checkSlidingWindowLimit(
+      sql,
+      ipHash,
+      REGISTER_MAX_ATTEMPTS,
+      REGISTER_WINDOW_MINUTES,
+      true
+    );
+    if (!rl.allowed) {
+      return Response.json(
+        {
+          ok: false,
+          error:
+            "Too many registration attempts from this address. Please try again in 15 minutes.",
+        },
+        {
+          status: 429,
+          headers: {
+            ...corsHeaders,
+            "Retry-After": String(rl.retryAfterSec),
+          },
+        }
+      );
+    }
+
+    // 2. Anti-bot & consent gate
     const caller = await getSessionFromRequest(context.request, context.env);
     const isAdminCaller = caller?.role === "admin";
     const configuredInvite = (context.env?.INVITE_CODE ?? "").trim();
@@ -92,16 +132,42 @@ export async function onRequestPost(context: PagesContext) {
         );
       }
 
-      const humanCheck = await verifyHumanChallenge(
-        body.challengeToken,
-        body.challengeAnswer,
-        context.env
-      );
-      if (!humanCheck.ok) {
-        return Response.json(
-          { ok: false, error: humanCheck.reason },
-          { status: 403, headers: corsHeaders }
+      const turnstileSecret = context.env?.TURNSTILE_SECRET_KEY?.trim() ?? "";
+      if (turnstileSecret && !turnstileSecret.startsWith("your_")) {
+        const tsCheck = await verifyTurnstileToken(
+          body.turnstileToken,
+          clientIp,
+          turnstileSecret
         );
+        if (!tsCheck.ok) {
+          return Response.json(
+            { ok: false, error: tsCheck.reason },
+            { status: 403, headers: corsHeaders }
+          );
+        }
+      } else {
+        const humanCheck = await verifyHumanChallenge(
+          body.challengeToken,
+          body.challengeAnswer,
+          context.env
+        );
+        if (!humanCheck.ok) {
+          return Response.json(
+            { ok: false, error: humanCheck.reason },
+            { status: 403, headers: corsHeaders }
+          );
+        }
+        const nonceRes = await consumeChallengeNonce(
+          sql,
+          humanCheck.nonce,
+          humanCheck.exp
+        );
+        if (!nonceRes.ok) {
+          return Response.json(
+            { ok: false, error: nonceRes.reason },
+            { status: 400, headers: corsHeaders }
+          );
+        }
       }
 
       if (body.acceptedPrivacy !== true) {
@@ -139,45 +205,51 @@ export async function onRequestPost(context: PagesContext) {
       );
     }
 
-    const secret =
-      typeof body.pin === "string" && body.pin.trim().length > 0
-        ? body.pin.trim()
-        : typeof body.password === "string"
-          ? body.password.trim()
-          : "";
+    const isPinRegistration =
+      typeof body.pin === "string" && body.pin.trim().length > 0;
+    const secret = isPinRegistration
+      ? body.pin!.trim()
+      : typeof body.password === "string"
+        ? body.password.trim()
+        : "";
 
-    if (body.pin !== undefined && body.pin !== "") {
+    if (isPinRegistration) {
       if (!/^\d{4,6}$/.test(secret)) {
         return Response.json(
           { ok: false, error: "PIN must be 4 to 6 digits." },
           { status: 400, headers: corsHeaders }
         );
       }
-    } else if (secret.length < 4 || secret.length > 128) {
+    } else if (secret.length < 8 || secret.length > 128) {
       return Response.json(
-        { ok: false, error: "Password or PIN must be at least 4 characters." },
+        {
+          ok: false,
+          error: "Password must be at least 8 characters.",
+        },
         { status: 400, headers: corsHeaders }
       );
     }
 
-    // Self-registration defaults to 'owner' or 'worker' (never elevates to 'admin')
+    // Strict role allowlist: public self-registration is strictly 'farmer' (never 'admin')
     const role: UserRole =
       isAdminCaller && body.role === "admin"
         ? "admin"
-        : body.role === "worker"
-          ? "worker"
-          : "owner";
+        : isAdminCaller && body.role === "owner"
+          ? "owner"
+          : "farmer";
+
     const id = `user-${crypto.randomUUID()}`;
     const database = getDatabaseMode(context.env);
-    const sql = getSql(context.env);
 
     if (sql) {
-      const existing = await sql`
-        SELECT id FROM users
-        WHERE (${phone}::text IS NOT NULL AND phone = ${phone})
-           OR (${email}::text IS NOT NULL AND LOWER(email) = ${email})
-        LIMIT 1
-      `;
+      const [existing] = await withRlsSql(sql, { authLookup: true }, (txn) => [
+        txn`
+          SELECT id FROM users
+          WHERE (${phone}::text IS NOT NULL AND phone = ${phone})
+             OR (${email}::text IS NOT NULL AND LOWER(email) = ${email})
+          LIMIT 1
+        `,
+      ]);
       if (existing.length > 0) {
         return Response.json(
           { ok: false, error: "An account with that phone or email already exists." },
@@ -186,13 +258,15 @@ export async function onRequestPost(context: PagesContext) {
       }
 
       const passwordHash = await hashPassword(secret);
-      await sql`
-        INSERT INTO users (id, name, phone, email, password_hash, role)
-        VALUES (${id}, ${name}, ${phone}, ${email}, ${passwordHash}, ${role})
-      `;
+      await withRlsSql(sql, { authLookup: true }, (txn) => [
+        txn`
+          INSERT INTO users (id, name, phone, email, password_hash, role)
+          VALUES (${id}, ${name}, ${phone}, ${email}, ${passwordHash}, ${role})
+        `,
+      ]);
     }
 
-    const user: SessionUser = { id, name, phone, email, role };
+    const user: SessionUser = { id, name, phone, email, role, farmId: null };
     const token = await signSessionToken(user, context.env);
     const cookie = buildSessionCookie(token);
 

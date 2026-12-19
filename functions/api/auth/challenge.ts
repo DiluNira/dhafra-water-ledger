@@ -5,6 +5,7 @@ import {
 } from "../../_lib/auth";
 import {
   buildCorsHeaders,
+  type NeonSql,
   type PagesContext,
   type PagesEnv,
 } from "../../_lib/db";
@@ -14,11 +15,21 @@ const DEFAULT_MIN_DWELL_MS = 1500; // 1.5s minimum human completion time
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+/**
+ * Signed token payload — NEVER includes the plaintext answer.
+ * `answerHash = HMAC-SHA256(AUTH_SECRET, "${nonce}:${expectedAnswer}:${exp}")`.
+ */
 interface ChallengePayload {
-  ans: number;
   nonce: string;
   iat: number;
   exp: number;
+  answerHash: string;
+}
+
+const usedDemoNonces = new Map<string, number>();
+
+export function _resetChallengeNoncesForTests(): void {
+  usedDemoNonces.clear();
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -47,16 +58,29 @@ function randomInt(min: number, max: number): number {
   return min + (buf[0] % (max - min + 1));
 }
 
-async function signPayload(payloadB64: string, secret: string): Promise<string> {
+async function hmacSign(
+  purpose: string,
+  message: string,
+  secret: string
+): Promise<string> {
   const key = await crypto.subtle.importKey(
     "raw",
-    encoder.encode(`dwl-human-challenge:${secret}`),
+    encoder.encode(`${purpose}:${secret}`),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"]
   );
-  const sigBuf = await crypto.subtle.sign("HMAC", key, encoder.encode(payloadB64));
+  const sigBuf = await crypto.subtle.sign("HMAC", key, encoder.encode(message));
   return bytesToBase64Url(new Uint8Array(sigBuf));
+}
+
+async function computeAnswerHash(
+  nonce: string,
+  answer: number,
+  exp: number,
+  secret: string
+): Promise<string> {
+  return hmacSign("dwl-answer-hash", `${nonce}:${answer}:${exp}`, secret);
 }
 
 export async function createHumanChallenge(env?: PagesEnv): Promise<{
@@ -84,19 +108,21 @@ export async function createHumanChallenge(env?: PagesEnv): Promise<{
   }
 
   const now = Date.now();
-  const nonceBytes = new Uint8Array(8);
+  const exp = now + CHALLENGE_TTL_MS;
+  const nonceBytes = new Uint8Array(12);
   crypto.getRandomValues(nonceBytes);
   const nonce = bytesToBase64Url(nonceBytes);
+  const answerHash = await computeAnswerHash(nonce, ans, exp, secret);
 
   const payload: ChallengePayload = {
-    ans,
     nonce,
     iat: now,
-    exp: now + CHALLENGE_TTL_MS,
+    exp,
+    answerHash,
   };
 
   const payloadB64 = bytesToBase64Url(encoder.encode(JSON.stringify(payload)));
-  const sigB64 = await signPayload(payloadB64, secret);
+  const sigB64 = await hmacSign("dwl-human-challenge", payloadB64, secret);
   return {
     prompt,
     challengeToken: `${payloadB64}.${sigB64}`,
@@ -109,7 +135,10 @@ export async function verifyHumanChallenge(
   answer: unknown,
   env?: PagesEnv,
   minDwellMs = DEFAULT_MIN_DWELL_MS
-): Promise<{ ok: true } | { ok: false; reason: string }> {
+): Promise<
+  | { ok: true; nonce: string; exp: number }
+  | { ok: false; reason: string; status?: number }
+> {
   if (typeof token !== "string" || !token.includes(".")) {
     return {
       ok: false,
@@ -142,7 +171,11 @@ export async function verifyHumanChallenge(
   try {
     const secret = getAuthSecret(env);
     const [payloadB64, sigB64] = parts;
-    const expectedSigB64 = await signPayload(payloadB64, secret);
+    const expectedSigB64 = await hmacSign(
+      "dwl-human-challenge",
+      payloadB64,
+      secret
+    );
     if (!constantTimeStringEqual(expectedSigB64, sigB64)) {
       return {
         ok: false,
@@ -157,7 +190,10 @@ export async function verifyHumanChallenge(
 
     const now = Date.now();
     if (
-      typeof parsed.ans !== "number" ||
+      typeof parsed.nonce !== "string" ||
+      !parsed.nonce ||
+      typeof parsed.answerHash !== "string" ||
+      !parsed.answerHash ||
       typeof parsed.iat !== "number" ||
       typeof parsed.exp !== "number"
     ) {
@@ -182,10 +218,128 @@ export async function verifyHumanChallenge(
       };
     }
 
-    if (numericAnswer !== parsed.ans) {
+    const expectedAnswerHash = await computeAnswerHash(
+      parsed.nonce,
+      numericAnswer,
+      parsed.exp,
+      secret
+    );
+    if (!constantTimeStringEqual(expectedAnswerHash, parsed.answerHash)) {
       return {
         ok: false,
         reason: "Incorrect human verification answer. Please try again.",
+      };
+    }
+
+    return { ok: true, nonce: parsed.nonce, exp: parsed.exp };
+  } catch {
+    return {
+      ok: false,
+      reason: "Unable to verify human check. Please refresh and try again.",
+    };
+  }
+}
+
+/**
+ * Atomically consumes a challenge nonce so the same token can NEVER be replayed.
+ * Uses Neon Postgres `auth_challenge_nonces` when `sql` is available, and an
+ * in-memory Map fallback in `demo_fallback` mode.
+ */
+export async function consumeChallengeNonce(
+  sql: NeonSql | null,
+  nonce: string,
+  expMs: number
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (sql) {
+    try {
+      const inserted = (await sql`
+        INSERT INTO auth_challenge_nonces (nonce, expires_at)
+        VALUES (${nonce}, to_timestamp(${expMs} / 1000.0))
+        ON CONFLICT (nonce) DO NOTHING
+        RETURNING nonce
+      `) as Array<{ nonce: string }>;
+
+      // Opportunistic prune of expired nonces
+      await sql`
+        DELETE FROM auth_challenge_nonces WHERE expires_at < NOW()
+      `.catch(() => {});
+
+      if (inserted.length === 0) {
+        return {
+          ok: false,
+          reason:
+            'This verification challenge was already used. Please click "New question" and try again.',
+        };
+      }
+      return { ok: true };
+    } catch {
+      // Fall through to in-memory replay protection if table not yet initialized
+    }
+  }
+
+  const now = Date.now();
+  for (const [k, exp] of usedDemoNonces.entries()) {
+    if (exp <= now) usedDemoNonces.delete(k);
+  }
+  if (usedDemoNonces.has(nonce)) {
+    return {
+      ok: false,
+      reason:
+        'This verification challenge was already used. Please click "New question" and try again.',
+    };
+  }
+  usedDemoNonces.set(nonce, expMs);
+  return { ok: true };
+}
+
+/**
+ * Server-side Cloudflare Turnstile siteverify check.
+ * Rejects with `{ ok: false }` whenever `success !== true`.
+ */
+export async function verifyTurnstileToken(
+  token: unknown,
+  remoteIp: string,
+  secretKey: string
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (typeof token !== "string" || token.trim().length < 10) {
+    return {
+      ok: false,
+      reason: "Please complete the Cloudflare Turnstile verification check.",
+    };
+  }
+
+  try {
+    const form = new URLSearchParams();
+    form.set("secret", secretKey);
+    form.set("response", token.trim());
+    if (remoteIp && remoteIp !== "unknown") {
+      form.set("remoteip", remoteIp);
+    }
+
+    const res = await fetch(
+      "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: form.toString(),
+      }
+    );
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        reason: "Unable to verify Cloudflare Turnstile challenge. Please retry.",
+      };
+    }
+
+    const data = (await res.json().catch(() => null)) as {
+      success?: boolean;
+    } | null;
+
+    if (!data || data.success !== true) {
+      return {
+        ok: false,
+        reason: "Cloudflare Turnstile verification failed. Please try again.",
       };
     }
 
@@ -193,7 +347,7 @@ export async function verifyHumanChallenge(
   } catch {
     return {
       ok: false,
-      reason: "Unable to verify human check. Please refresh and try again.",
+      reason: "Cloudflare Turnstile verification error. Please try again.",
     };
   }
 }
@@ -210,8 +364,12 @@ export async function onRequestGet(context: PagesContext) {
   try {
     getAuthSecret(context.env);
     const challenge = await createHumanChallenge(context.env);
+    const turnstileEnabled = Boolean(
+      context.env?.TURNSTILE_SECRET_KEY?.trim() &&
+        !context.env.TURNSTILE_SECRET_KEY.trim().startsWith("your_")
+    );
     return Response.json(
-      { ok: true, ...challenge },
+      { ok: true, turnstileEnabled, ...challenge },
       { status: 200, headers: corsHeaders }
     );
   } catch (err) {

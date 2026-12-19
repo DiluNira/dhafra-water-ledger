@@ -64,18 +64,18 @@ export function DashboardHeader() {
           {/* Logo + Wordmark */}
           <Link
             href="/"
-            className="flex min-w-0 items-center gap-2.5 rounded-xl focus-visible:outline-none"
+            className="flex shrink-0 items-center gap-2.5 rounded-xl focus-visible:outline-none"
           >
             <BrandMark size={36} />
-            <div className="min-w-0">
+            <div className="shrink-0">
               <div className="flex items-baseline gap-1.5">
-                <span className="truncate text-base sm:text-lg font-semibold tracking-tight text-[#14362B] dark:text-[#F3F6F4]">
-                  Dhafra Water
+                <span className="whitespace-nowrap shrink-0 text-base sm:text-lg font-semibold tracking-tight text-[#14362B] dark:text-[#F3F6F4]">
+                  Dhafra Water Ledger
                 </span>
                 <span
                   lang="ar"
                   dir="rtl"
-                  className="hidden font-arabic text-xs sm:text-sm font-semibold text-[#9F7C50] dark:text-[#DEC298] sm:inline"
+                  className="hidden whitespace-nowrap font-arabic text-xs lg:text-sm font-semibold text-[#9F7C50] dark:text-[#DEC298] xl:inline"
                 >
                   سجل مياه الظفرة
                 </span>
