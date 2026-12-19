@@ -1,7 +1,7 @@
 # Judges guide: Dhafra Water Ledger (Track 1, Environment)
 
 Live site: https://dhafra-water-ledger.pages.dev  
-On the login page press **"Judges & Evaluators — Inspect App (Read-Only)"** to open every page without an account. Write-access login details are in the submission form.
+The site opens straight into a read-only demo mode, so every page can be viewed without an account. To save data, open the person icon at the top right and use **Create Account** (answer the short maths question and accept the privacy notice), then sign in.
 
 ## What is real and what is simulated
 
