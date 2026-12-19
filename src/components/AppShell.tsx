@@ -32,8 +32,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Sleek Top Horizontal Header (Desktop 6-item Nav + Compact Mobile Header) */}
         <DashboardHeader />
+        <div aria-hidden="true" className="falaj-ribbon shrink-0" />
 
-        {/* Centered Container: max-w-5xl for the 5/7 Hydrological Command Deck on /, max-w-3xl on sub-pages */}
+        {/* Centered Container: max-w-5xl for the 5/7 Hydrological Atelier Grid on /, max-w-3xl on sub-pages */}
         <main
           className={`mx-auto w-full flex-1 px-4 pb-28 pt-6 sm:px-6 md:pb-14 ${
             isOverview ? "max-w-5xl" : "max-w-3xl"

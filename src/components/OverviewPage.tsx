@@ -1,107 +1,55 @@
 "use client";
 
-import { useId, useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  AlertOctagon,
   AlertTriangle,
   ArrowRight,
-  BarChart3,
-  Building2,
-  CalendarClock,
-  Camera,
-  CloudSun,
+  CheckCircle2,
+  ClipboardList,
   Droplets,
   ExternalLink,
-  MapPin,
-  MessageSquare,
-  SlidersHorizontal,
-  Thermometer,
-  Trees,
-  Wind,
-  Zap,
+  Send,
+  X,
 } from "lucide-react";
 import AnimatedNumber from "./AnimatedNumber";
-import { EmblemChip } from "./EmblemUI";
-import {
-  MOTION_EASE,
-  PageTransition,
-  SlidingTabPill,
-  StaggerItem,
-  StaggerList,
-} from "./MotionPrimitives";
+import { MOTION_EASE, PageTransition } from "./MotionPrimitives";
 import { useAppState } from "@/context/AppStateContext";
 import {
   BASELINE_LITRES_PER_TREE,
-  DEFAULT_UAE_AGRI_TARIFF_AED,
-  DEFAULT_UAE_DIESEL_AED,
   IRRIGATION_MODES,
   IrrigationMode,
   SALINITY_TIERS,
-  SEASON_CONFIG,
   SalinityTier,
   SeasonMode,
-  calculateIrrigation,
+  WorkerLanguage,
 } from "@/lib/irrigation";
 import { buildWaMeLink, formatDailyPushMessage } from "@/lib/messages";
 
-const MENU_TILES = [
-  {
-    href: "/ledger",
-    title: "Water Savings",
-    subtitle: "30-day ledger & MRV",
-    icon: BarChart3,
-    accentClass:
-      "bg-[#1D6FA5]/12 text-[#1D6FA5] dark:bg-[#2E93D6]/18 dark:text-[#2E93D6]",
-  },
-  {
-    href: "/meter",
-    title: "Meter Photo",
-    subtitle: "Friday meter OCR log",
-    icon: Camera,
-    accentClass:
-      "bg-[#157347]/12 text-[#157347] dark:bg-[#34D399]/18 dark:text-[#34D399]",
-  },
-  {
-    href: "/sos",
-    title: "Valve SOS",
-    subtitle: "Broken valve & Liwa parts",
-    icon: AlertOctagon,
-    accentClass:
-      "bg-[#C2410C]/12 text-[#C2410C] dark:bg-[#F97316]/20 dark:text-[#F97316]",
-  },
-  {
-    href: "/whatsapp",
-    title: "WhatsApp",
-    subtitle: "4-language live simulator",
-    icon: MessageSquare,
-    accentClass:
-      "bg-[#14362B]/10 text-[#14362B] dark:bg-[#DEC298]/15 dark:text-[#DEC298]",
-  },
-  {
-    href: "/farms",
-    title: "My Farms",
-    subtitle: "Switch or register date farm",
-    icon: Trees,
-    accentClass:
-      "bg-[#C4A47C]/20 text-[#9F7C50] dark:bg-[#DEC298]/18 dark:text-[#DEC298]",
-  },
+const MODE_OPTIONS: { id: IrrigationMode; label: string; eff: string }[] = [
+  { id: "drip", label: "Drip", eff: "85%" },
+  { id: "bubbler", label: "Bubbler", eff: "75%" },
+  { id: "flood", label: "Flood", eff: "60%" },
 ];
 
-const MODE_OPTIONS: { id: IrrigationMode; shortLabel: string; eff: string }[] =
-  [
-    { id: "drip", shortLabel: "Drip", eff: "85%" },
-    { id: "bubbler", shortLabel: "Bubbler", eff: "75%" },
-    { id: "flood", shortLabel: "Flood", eff: "60%" },
-  ];
+const SALINITY_OPTIONS: { id: SalinityTier; label: string; lf: string }[] = [
+  { id: "low", label: "Low", lf: "15%" },
+  { id: "medium", label: "Med", lf: "30%" },
+  { id: "high", label: "High", lf: "40%" },
+];
 
-const SALINITY_OPTIONS: { id: SalinityTier; shortLabel: string; lf: string }[] =
-  [
-    { id: "low", shortLabel: "Low", lf: "15% LF" },
-    { id: "medium", shortLabel: "Medium", lf: "30% LF" },
-    { id: "high", shortLabel: "High", lf: "40% LF" },
-  ];
+const SEASON_OPTIONS: { id: SeasonMode; label: string }[] = [
+  { id: "winter", label: "Winter Live ET₀" },
+  { id: "summer", label: "Peak Summer" },
+];
+
+const LANG_OPTIONS: { id: WorkerLanguage; native: string; dir: "rtl" | "ltr" }[] = [
+  { id: "ur", native: "اردو", dir: "rtl" },
+  { id: "hi", native: "हिन्दी", dir: "ltr" },
+  { id: "ar", native: "العربية", dir: "rtl" },
+  { id: "en", native: "EN", dir: "ltr" },
+];
 
 interface WaterAllocationGaugeProps {
   grossLitresPerTree: number;
@@ -125,74 +73,95 @@ function WaterAllocationGauge({
   const gradId = `dwl-gauge-grad-${uid}`;
   const ringGradId = `dwl-ring-grad-${uid}`;
 
-  // Ring geometry
-  const radius = 98;
+  const radius = 96;
   const circumference = 2 * Math.PI * radius;
-
-  // Fill ratio relative to 360 L/palm visual ceiling (clamped 16%–92% for aesthetic wave motion)
-  const fillRatio = Math.max(0.16, Math.min(0.92, grossLitresPerTree / 360));
-  const ringRatio = Math.max(0.08, Math.min(1, runtimeMinutes / 180));
+  const fillRatio = Math.max(0.18, Math.min(0.92, grossLitresPerTree / 360));
+  const ringRatio = Math.max(0.1, Math.min(1, runtimeMinutes / 180));
   const targetDashOffset = circumference * (1 - ringRatio);
+  const liquidTopY = 192 - fillRatio * 164;
 
-  // Liquid vertical translation inside the 220x220 SVG (inner circle y: 26..194, height 168)
-  const liquidTopY = 194 - fillRatio * 168;
+  // Graduated surveyor ticks around outer ring
+  const ticks = useMemo(() => {
+    return Array.from({ length: 24 }, (_, i) => {
+      const deg = (i * 360) / 24;
+      const rad = (deg * Math.PI) / 180;
+      const isMajor = i % 6 === 0;
+      const r1 = isMajor ? 105 : 106;
+      const r2 = 110;
+      return {
+        x1: 110 + Math.cos(rad) * r1,
+        y1: 110 + Math.sin(rad) * r1,
+        x2: 110 + Math.cos(rad) * r2,
+        y2: 110 + Math.sin(rad) * r2,
+        isMajor,
+      };
+    });
+  }, []);
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[244px] flex-col items-center">
-      <div className="relative h-[228px] w-[228px]">
+    <div className="relative mx-auto flex w-full max-w-[236px] flex-col items-center">
+      <div className="relative h-[224px] w-[224px]">
         <svg
           viewBox="0 0 220 220"
           className="h-full w-full overflow-visible"
           role="img"
-          aria-label={`Water allocation gauge: ${grossLitresPerTree} litres per palm per day, ${runtimeMinutes} minutes valve runtime`}
+          aria-label={`Water allocation gauge: ${grossLitresPerTree} litres per palm, ${runtimeMinutes} minutes runtime`}
         >
           <defs>
             <clipPath id={clipId}>
-              <circle cx="110" cy="110" r="84" />
+              <circle cx="110" cy="110" r="82" />
             </clipPath>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
               <stop
                 offset="0%"
-                stopColor={isDeficit ? "#EA580C" : "#2E93D6"}
-                stopOpacity="0.42"
+                stopColor={isDeficit ? "#F97316" : "#38A3E0"}
+                stopOpacity="0.48"
               />
               <stop
                 offset="100%"
-                stopColor={isDeficit ? "#9A3412" : "#14362B"}
-                stopOpacity="0.62"
+                stopColor={isDeficit ? "#9A3412" : "#12372A"}
+                stopOpacity="0.72"
               />
             </linearGradient>
             <linearGradient id={ringGradId} x1="0" y1="0" x2="1" y2="1">
-              <stop
-                offset="0%"
-                stopColor={isDeficit ? "#F97316" : "#2E93D6"}
-              />
-              <stop
-                offset="55%"
-                stopColor={isDeficit ? "#C2410C" : "#1D6FA5"}
-              />
-              <stop offset="100%" stopColor="#DEC298" />
+              <stop offset="0%" stopColor={isDeficit ? "#F97316" : "#38A3E0"} />
+              <stop offset="65%" stopColor={isDeficit ? "#C2410C" : "#1D6FA5"} />
+              <stop offset="100%" stopColor="#D9BA8C" />
             </linearGradient>
           </defs>
 
-          {/* Outer hairline ring */}
+          {/* Outer graduated surveyor ticks */}
+          {ticks.map((t, idx) => (
+            <line
+              key={idx}
+              x1={t.x1}
+              y1={t.y1}
+              x2={t.x2}
+              y2={t.y2}
+              stroke="#D9BA8C"
+              strokeOpacity={t.isMajor ? "0.55" : "0.22"}
+              strokeWidth={t.isMajor ? "1.6" : "1"}
+            />
+          ))}
+
+          {/* Track ring */}
           <circle
             cx="110"
             cy="110"
             r={radius}
             fill="none"
-            stroke="var(--hairline-subtle)"
-            strokeWidth="8"
+            stroke="rgba(217, 186, 140, 0.16)"
+            strokeWidth="7"
           />
 
-          {/* Animated glowing SVG countdown ring */}
+          {/* Glowing Cerulean / Alert Arc */}
           <motion.circle
             cx="110"
             cy="110"
             r={radius}
             fill="none"
             stroke={`url(#${ringGradId})`}
-            strokeWidth="8"
+            strokeWidth="7"
             strokeLinecap="round"
             strokeDasharray={circumference}
             initial={{ strokeDashoffset: circumference }}
@@ -201,37 +170,35 @@ function WaterAllocationGauge({
             transform="rotate(-90 110 110)"
             style={{
               filter: isDeficit
-                ? "drop-shadow(0 0 6px rgba(234, 88, 12, 0.45))"
-                : "drop-shadow(0 0 6px rgba(46, 147, 214, 0.42))",
+                ? "drop-shadow(0 0 8px rgba(249, 115, 22, 0.55))"
+                : "drop-shadow(0 0 8px rgba(56, 163, 224, 0.5))",
             }}
           />
 
-          {/* Inner vessel background */}
+          {/* Inner vessel */}
           <circle
             cx="110"
             cy="110"
-            r="84"
-            fill="var(--surface-subtle)"
-            stroke="var(--hairline)"
-            strokeWidth="1.25"
+            r="82"
+            fill="#091713"
+            stroke="rgba(217, 186, 140, 0.24)"
+            strokeWidth="1"
           />
 
-          {/* Clipped Animated Liquid Wave Fill */}
+          {/* Dual-layer animated SVG liquid wave */}
           <g clipPath={`url(#${clipId})`}>
             <motion.g
               initial={{ y: 170 }}
               animate={{ y: liquidTopY }}
               transition={{ type: "spring", stiffness: 95, damping: 18 }}
             >
-              {/* Back slower wave */}
               <g className="dwl-gauge-wave-back">
                 <path
                   d="M0 10 Q 40 0, 80 10 T 160 10 T 240 10 T 320 10 T 400 10 V 210 H 0 Z"
-                  fill={isDeficit ? "#F97316" : "#2E93D6"}
-                  fillOpacity="0.24"
+                  fill={isDeficit ? "#F97316" : "#38A3E0"}
+                  fillOpacity="0.26"
                 />
               </g>
-              {/* Front primary wave */}
               <g className="dwl-gauge-wave-front">
                 <path
                   d="M0 12 Q 40 22, 80 12 T 160 12 T 240 12 T 320 12 T 400 12 V 210 H 0 Z"
@@ -242,40 +209,36 @@ function WaterAllocationGauge({
           </g>
         </svg>
 
-        {/* Centered Live Readout Overlay */}
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-5">
-          <span className="text-[10px] font-semibold uppercase tracking-widest text-[var(--ink-muted)]">
+        {/* Centered Playfair + Monospace Readout */}
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-5 text-center">
+          <span className="font-mono-tabular text-[9px] uppercase tracking-[0.18em] text-[#D9BA8C]/85">
             Valve Runtime
           </span>
           <div className="mt-0.5 flex items-baseline justify-center gap-1">
             <span
-              className={`text-4xl font-bold tracking-tight tabular-nums ${
-                isDeficit
-                  ? "text-[#C2410C] dark:text-[#F97316]"
-                  : "text-[#14362B] dark:text-[#F3F6F4]"
+              className={`font-editorial text-4xl font-bold tracking-tight tabular-nums ${
+                isDeficit ? "text-[#FDBA74]" : "text-[#F5F2EA]"
               }`}
             >
               <AnimatedNumber value={runtimeMinutes} />
             </span>
-            <span className="text-sm font-semibold text-[var(--ink-secondary)]">
+            <span className="font-mono-tabular text-xs font-semibold text-[#D9BA8C]">
               min
             </span>
           </div>
 
-          <div className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-[var(--hairline)] bg-[var(--surface)]/92 px-2.5 py-0.5 shadow-xs backdrop-blur-xs">
+          <div className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-[#D9BA8C]/35 bg-[#0A1B16]/85 px-2.5 py-0.5">
             <Droplets
               className={`h-3 w-3 ${
-                isDeficit
-                  ? "text-[#C2410C] dark:text-[#F97316]"
-                  : "text-[#1D6FA5] dark:text-[#2E93D6]"
+                isDeficit ? "text-[#F97316]" : "text-[#38A3E0]"
               }`}
             />
-            <span className="font-mono-tabular text-xs font-bold text-[var(--ink-primary)]">
-              <AnimatedNumber value={grossLitresPerTree} /> L/palm
+            <span className="font-mono-tabular text-xs font-bold text-[#F5F2EA]">
+              <AnimatedNumber value={grossLitresPerTree} /> L / palm
             </span>
           </div>
 
-          <span className="mt-1.5 font-mono-tabular text-[10px] font-medium text-[var(--ink-secondary)]">
+          <span className="mt-1.5 font-mono-tabular text-[10px] text-[#B6C7BF]">
             @{effectiveFlowLphPerTree} L/hr · LF {leachingPct}% · Kc{" "}
             {kc.toFixed(2)}
           </span>
@@ -285,163 +248,36 @@ function WaterAllocationGauge({
   );
 }
 
-interface ForecastSparklineProps {
-  points: {
-    label: string;
-    et0: number;
-    litresPerPalm: number;
-  }[];
-  isDeficit: boolean;
-}
-
-function ForecastSparkline({ points, isDeficit }: ForecastSparklineProps) {
-  const uid = useId().replace(/:/g, "");
-  const areaGradId = `dwl-spark-area-${uid}`;
-  const width = 320;
-  const height = 76;
-  const padX = 14;
-  const padY = 12;
-
-  const values = points.map((p) => p.litresPerPalm);
-  const minVal = Math.min(...values) - 8;
-  const maxVal = Math.max(...values) + 8;
-  const span = Math.max(1, maxVal - minVal);
-
-  const coords = points.map((pt, i) => {
-    const x =
-      points.length > 1
-        ? padX + (i / (points.length - 1)) * (width - padX * 2)
-        : width / 2;
-    const y =
-      height - padY - ((pt.litresPerPalm - minVal) / span) * (height - padY * 2);
-    return { x, y, ...pt };
-  });
-
-  const linePath = coords
-    .map((c, i) => `${i === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
-    .join(" ");
-
-  const areaPath =
-    coords.length > 0
-      ? `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${height} L ${coords[0].x.toFixed(1)} ${height} Z`
-      : "";
-
-  const strokeColor = isDeficit ? "#EA580C" : "#1D6FA5";
-
-  return (
-    <div className="space-y-2">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="h-[78px] w-full overflow-visible"
-        role="img"
-        aria-label="7-day Liwa ET0 and date palm water allocation trend"
-      >
-        <defs>
-          <linearGradient id={areaGradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.22" />
-            <stop offset="100%" stopColor={strokeColor} stopOpacity="0.01" />
-          </linearGradient>
-        </defs>
-
-        {/* Subtle mid gridline */}
-        <line
-          x1={padX}
-          y1={height / 2}
-          x2={width - padX}
-          y2={height / 2}
-          stroke="var(--hairline-subtle)"
-          strokeDasharray="3 4"
-          strokeWidth="1"
-        />
-
-        {/* Area fill */}
-        <motion.path
-          d={areaPath}
-          fill={`url(#${areaGradId})`}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.45, ease: MOTION_EASE }}
-        />
-
-        {/* Animated stroke path (pathLength 0 -> 1) */}
-        <motion.path
-          key={linePath}
-          d={linePath}
-          fill="none"
-          stroke={strokeColor}
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          initial={{ pathLength: 0, opacity: 0.3 }}
-          animate={{ pathLength: 1, opacity: 1 }}
-          transition={{ duration: 0.72, ease: MOTION_EASE }}
-        />
-
-        {/* Data dots */}
-        {coords.map((c, idx) => (
-          <motion.g
-            key={`${c.label}-${idx}`}
-            initial={{ scale: 0, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{
-              delay: 0.12 + idx * 0.045,
-              duration: 0.24,
-              ease: MOTION_EASE,
-            }}
-            style={{ transformOrigin: `${c.x}px ${c.y}px` }}
-          >
-            <circle
-              cx={c.x}
-              cy={c.y}
-              r={idx === 0 ? 4.2 : 3}
-              fill="var(--surface)"
-              stroke={idx === 0 ? "#C4A47C" : strokeColor}
-              strokeWidth="2"
-            />
-          </motion.g>
-        ))}
-      </svg>
-
-      {/* Compact day labels + L/palm */}
-      <div className="grid grid-cols-7 gap-1 text-center">
-        {coords.map((c, idx) => (
-          <div key={`${c.label}-lbl-${idx}`} className="min-w-0">
-            <p className="truncate text-[10px] font-medium text-[var(--ink-muted)]">
-              {c.label}
-            </p>
-            <p className="font-mono-tabular text-[10px] font-semibold text-[var(--ink-primary)]">
-              {c.litresPerPalm}L
-            </p>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export default function OverviewPage() {
   const {
     weather,
     operationalFarms,
+    testerFarms,
     activeFarm,
     palmCount,
     mode,
     salinity,
     season,
-    emitterFlowLphPerTree,
     pumpKw,
     energySource,
     pumpSavings,
     language,
     testWhatsAppNumber,
     calc,
-    valveStatus,
+    ocrLogs,
     selectFarm,
     updateParams,
+    appendChatMessages,
+    recordMeterOcr,
   } = useAppState();
 
-  const dailyWhatsAppUrl = useMemo(() => {
-    const dailyMsg = formatDailyPushMessage({
+  const [showPilotModal, setShowPilotModal] = useState(false);
+  const [dispatchSentToast, setDispatchSentToast] = useState<string | null>(
+    null
+  );
+
+  const dailyMsg = useMemo(() => {
+    return formatDailyPushMessage({
       farmName: activeFarm.name,
       palmCount,
       mode,
@@ -451,7 +287,6 @@ export default function OverviewPage() {
       et0: weather.et0,
       tempMax: weather.tempMax,
     });
-    return buildWaMeLink(dailyMsg.text, testWhatsAppNumber);
   }, [
     activeFarm.name,
     palmCount,
@@ -461,54 +296,15 @@ export default function OverviewPage() {
     calc,
     weather.et0,
     weather.tempMax,
-    testWhatsAppNumber,
   ]);
 
-  // 7-day forecast points computed through the real FAO-56 agronomy engine (1/(1-LF), no 295 L cap)
-  const forecastPoints = useMemo(() => {
-    const raw =
-      weather.forecast && weather.forecast.length >= 7
-        ? weather.forecast.slice(0, 7)
-        : Array.from({ length: 7 }, (_, i) => ({
-            date: i === 0 ? "Today" : `D+${i}`,
-            et0: weather.et0,
-            tempMax: weather.tempMax,
-          }));
+  const dailyWhatsAppUrl = useMemo(
+    () => buildWaMeLink(dailyMsg.text, testWhatsAppNumber),
+    [dailyMsg.text, testWhatsAppNumber]
+  );
 
-    return raw.map((day, idx) => {
-      const dayCalc = calculateIrrigation({
-        et0: day.et0,
-        palmCount,
-        mode,
-        salinity,
-        season,
-        emitterFlowLphPerTree,
-      });
-      let label = idx === 0 ? "Today" : `D+${idx}`;
-      if (idx > 0 && /^\d{4}-\d{2}-\d{2}$/.test(day.date)) {
-        const dt = new Date(`${day.date}T00:00:00`);
-        if (!Number.isNaN(dt.getTime())) {
-          label = dt.toLocaleDateString("en-US", { weekday: "short" });
-        }
-      }
-      return {
-        label,
-        et0: day.et0,
-        litresPerPalm: dayCalc.grossLitresPerTree,
-      };
-    });
-  }, [
-    weather.forecast,
-    weather.et0,
-    weather.tempMax,
-    palmCount,
-    mode,
-    salinity,
-    season,
-    emitterFlowLphPerTree,
-  ]);
+  const latestRegisterM3 = ocrLogs[0]?.registerM3 ?? activeFarm.baseRegisterM3;
 
-  // Comparison bar ratios (normalized against max(300, grossLitresPerTree) so peak summer > 300 L renders proportionally)
   const barMaxLitres = Math.max(
     BASELINE_LITRES_PER_TREE,
     calc.grossLitresPerTree
@@ -522,442 +318,384 @@ export default function OverviewPage() {
     Math.min(1, BASELINE_LITRES_PER_TREE / barMaxLitres)
   );
 
-  // Derived Liwa arid humidity estimate for the weather strip (grounded in Liwa desert climatology)
-  const desertHumidityPct = Math.max(
-    14,
-    Math.min(58, Math.round(52 - weather.et0 * 4.8))
-  );
+  function handleSimulateDispatch() {
+    const nextReg = Number(
+      (latestRegisterM3 + Number((calc.totalDailyLitres / 1000).toFixed(1))).toFixed(1)
+    );
+    appendChatMessages([
+      {
+        id: `sim-push-${Date.now()}`,
+        sender: "assistant",
+        senderLabel: "Dhafra Water Ledger (06:00 Dispatch)",
+        timestamp: "06:00",
+        dir: dailyMsg.dir,
+        text: dailyMsg.text,
+      },
+    ]);
+    recordMeterOcr({
+      registerM3: nextReg,
+      pumpedLitresToday: calc.totalDailyLitres,
+      savedLitresToday: calc.dailySavedLitres,
+      source: "Manual Simulator",
+      confidencePct: 99.4,
+    });
+    setDispatchSentToast(
+      `06:00 ${language.toUpperCase()} dispatch queued · Odometer synced to ${nextReg.toFixed(1)} m³`
+    );
+  }
 
   return (
-    <PageTransition className="space-y-6">
-      {/* Top Hydrological Command Header + Segmented Farm Selector Pills */}
-      <section className="emblem-card instrument-crosshair rounded-3xl p-5 sm:p-6">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--hairline-subtle)] pb-2.5 font-mono-tabular text-[10px] tracking-widest uppercase text-[var(--ink-muted)]">
-          <span>
-            23.13°N · 53.78°E · LIWA AQUIFER ·{" "}
-            <span className={weather.source === "live" ? "text-[#157347] dark:text-[#34D399] font-semibold" : ""}>
-              {weather.source === "live" ? "OPEN-METEO LIVE" : "LIWA CLIMATOLOGY"}
+    <PageTransition className="space-y-7">
+      {/* 1. Editorial Survey Masthead */}
+      <header className="space-y-4 border-b border-[var(--hairline)] pb-4">
+        {/* Live Monospace Telemetry Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#157347] dark:bg-[#34D399]" />
+            <span>
+              23.13°N · 53.78°E · LIWA AQUIFER · ET₀ {weather.et0.toFixed(1)}{" "}
+              mm/d
             </span>
           </span>
-          <Link
-            href="/farms#real-pilot-log"
-            className="inline-flex items-center gap-1 rounded-full border border-[#157347]/35 bg-[#157347]/10 px-2.5 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-[#157347] hover:bg-[#157347]/15 dark:border-[#34D399]/35 dark:bg-[#34D399]/15 dark:text-[#34D399]"
-          >
-            <span>2 Real Pilot Testers · View Log →</span>
-          </Link>
+          <span className="rounded-sm border border-dashed border-[#14362B]/45 px-2 py-0.5 text-[10px] font-semibold text-[#14362B] dark:border-[#DEC298]/45 dark:text-[#DEC298]">
+            ZERO-HARDWARE · FAO-56
+          </span>
         </div>
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-secondary)]">
-              <span className="inline-flex items-center gap-1">
-                <MapPin
-                  className="h-3.5 w-3.5 text-[#14362B] dark:text-[#DEC298]"
-                  strokeWidth={1.9}
-                />
-                <span>{activeFarm.location}</span>
-              </span>
-              <span aria-hidden="true" className="text-[var(--ink-muted)]">
-                ·
-              </span>
-              <span className="font-mono-tabular text-[var(--ink-muted)]">
-                {palmCount.toLocaleString()} palms ·{" "}
-                {IRRIGATION_MODES[mode].label}
-              </span>
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-3xl">
-                {activeFarm.shortName}
-              </h1>
-              {activeFarm.dataSource === "real" ? (
-                <EmblemChip variant="emerald">Real User</EmblemChip>
-              ) : (
-                <EmblemChip variant="water">Al Dhafra Demo Farm</EmblemChip>
-              )}
-              {calc.peakSummerDeficitWarning && (
-                <EmblemChip variant="sos">
-                  Peak Summer Deficit Warning
-                </EmblemChip>
-              )}
-            </div>
-
-            <p
+        {/* Playfair + Amiri Title */}
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <div className="flex flex-wrap items-baseline gap-3">
+            <h1 className="font-editorial text-3xl font-semibold tracking-tight text-[var(--ink-primary)] sm:text-4xl">
+              Dhafra Water Ledger
+            </h1>
+            <span
               lang="ar"
               dir="rtl"
-              className="font-arabic text-sm font-semibold text-[#9F7C50] dark:text-[#DEC298]"
+              className="font-arabic text-2xl font-bold text-[#14362B] dark:text-[#DEC298]"
             >
-              لوحة التحكم المائية اليوم · {palmCount} نخلة ·{" "}
-              {SALINITY_TIERS[salinity].shortTier}
-            </p>
-          </div>
-
-          {/* Segmented Farm Selector Pills with SlidingTabPill */}
-          {operationalFarms.length > 1 && (
-            <div
-              role="tablist"
-              aria-label="Switch Al Dhafra farm"
-              className="flex flex-wrap items-center gap-1 rounded-2xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-1 lg:max-w-md"
-            >
-              {operationalFarms.map((farm) => {
-                const isActive = farm.id === activeFarm.id;
-                return (
-                  <button
-                    key={farm.id}
-                    role="tab"
-                    type="button"
-                    aria-selected={isActive}
-                    onClick={() => selectFarm(farm.id)}
-                    className={`relative min-h-[36px] rounded-xl px-3 py-1.5 text-xs font-semibold transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.97] ${
-                      isActive
-                        ? "text-[#F3F6F4]"
-                        : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                    }`}
-                  >
-                    {isActive && (
-                      <SlidingTabPill
-                        layoutId="overview-farm-pill"
-                        className="bg-[var(--primary)] border border-[var(--gold)] shadow-[inset_0_0_0_1px_rgba(222,194,152,0.28)]"
-                      />
-                    )}
-                    <span className="relative z-10 truncate">
-                      {farm.shortName}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* 5/7 Desktop Hydrological Command Deck Grid */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-        {/* LEFT COLUMN (lg:col-span-5): Live Liquid Allocation Gauge + Inline Quick Toggles */}
-        <section
-          aria-label="Live water allocation gauge and quick controls"
-          className="emblem-card rounded-3xl p-5 sm:p-6 space-y-5 lg:col-span-5"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--ink-primary)]">
-                Allocation &amp; Valve Gauge
-              </h2>
-              <p className="text-xs text-[var(--ink-muted)]">
-                FAO-56 × 1/(1−LF) live hydraulic runtime
-              </p>
-            </div>
-            <EmblemChip
-              variant={calc.peakSummerDeficitWarning ? "sos" : "water"}
-            >
-              {calc.peakSummerDeficitWarning
-                ? `+${calc.grossLitresPerTree - BASELINE_LITRES_PER_TREE} L Deficit`
-                : `−${calc.savingsPct}% vs Flood`}
-            </EmblemChip>
-          </div>
-
-          {/* Animated SVG Liquid Wave + Glowing Countdown Ring */}
-          <WaterAllocationGauge
-            grossLitresPerTree={calc.grossLitresPerTree}
-            runtimeMinutes={calc.runtimeMinutes}
-            effectiveFlowLphPerTree={calc.effectiveFlowLphPerTree}
-            leachingPct={calc.salinityConfig.leachingPct}
-            kc={calc.kc}
-            isDeficit={calc.peakSummerDeficitWarning}
-          />
-
-          {/* Inline Quick-Toggle Pills: Irrigation Mode (Drip / Bubbler / Flood) */}
-          <div className="space-y-3 pt-1">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[var(--ink-secondary)]">
-                  Irrigation System
-                </span>
-                <span className="font-mono-tabular text-[11px] text-[var(--ink-muted)]">
-                  Eff. {calc.modeConfig.efficiencyPct}%
-                </span>
-              </div>
-              <div
-                role="radiogroup"
-                aria-label="Irrigation mode"
-                className="grid grid-cols-3 gap-1 rounded-2xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-1"
-              >
-                {MODE_OPTIONS.map((opt) => {
-                  const active = mode === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() =>
-                        updateParams({
-                          mode: opt.id,
-                          emitterFlowLphPerTree: null,
-                        })
-                      }
-                      className={`relative flex min-h-[42px] flex-col items-center justify-center rounded-xl px-2 py-1 text-xs font-semibold transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.97] ${
-                        active
-                          ? "text-[#F3F6F4]"
-                          : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                      }`}
-                    >
-                      {active && (
-                        <SlidingTabPill
-                          layoutId="overview-mode-pill"
-                          className="bg-[var(--primary)] border border-[var(--gold)] shadow-[inset_0_0_0_1px_rgba(222,194,152,0.28)]"
-                        />
-                      )}
-                      <span className="relative z-10">{opt.shortLabel}</span>
-                      <span
-                        className={`relative z-10 font-mono-tabular text-[10px] ${
-                          active ? "text-[#DEC298]" : "text-[var(--ink-muted)]"
-                        }`}
-                      >
-                        {opt.eff}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Inline Quick-Toggle Pills: Groundwater Salinity (Low / Medium / High) */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[var(--ink-secondary)]">
-                  Groundwater Salinity
-                </span>
-                <span className="font-mono-tabular text-[11px] text-[#9F7C50] dark:text-[#DEC298]">
-                  1 / (1 − {calc.salinityConfig.leachingFraction.toFixed(2)})
-                </span>
-              </div>
-              <div
-                role="radiogroup"
-                aria-label="Groundwater salinity tier"
-                className="grid grid-cols-3 gap-1 rounded-2xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-1"
-              >
-                {SALINITY_OPTIONS.map((opt) => {
-                  const active = salinity === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => updateParams({ salinity: opt.id })}
-                      className={`relative flex min-h-[42px] flex-col items-center justify-center rounded-xl px-2 py-1 text-xs font-semibold transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.97] ${
-                        active
-                          ? "text-white"
-                          : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                      }`}
-                    >
-                      {active && (
-                        <SlidingTabPill
-                          layoutId="overview-salinity-pill"
-                          className="bg-[var(--water)] border border-[var(--gold)] shadow-[inset_0_0_0_1px_rgba(222,194,152,0.3)]"
-                        />
-                      )}
-                      <span className="relative z-10">{opt.shortLabel}</span>
-                      <span
-                        className={`relative z-10 font-mono-tabular text-[10px] ${
-                          active ? "text-[#E6F1F8]" : "text-[var(--ink-muted)]"
-                        }`}
-                      >
-                        {opt.lf}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Compact FAO-56 Season & Emitter Calibration */}
-            <div className="rounded-2xl border border-[var(--hairline-subtle)] bg-[var(--surface-subtle)]/75 p-3.5 space-y-2.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span>Season (Kc) &amp; Emitter Flow</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label
-                    htmlFor="season-select"
-                    className="block text-[11px] font-semibold text-[var(--ink-secondary)]"
-                  >
-                    Season
-                  </label>
-                  <select
-                    id="season-select"
-                    value={season}
-                    onChange={(e) =>
-                      updateParams({ season: e.target.value as SeasonMode })
-                    }
-                    className="mt-1 h-9 w-full rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--ink-primary)]"
-                  >
-                    {(Object.keys(SEASON_CONFIG) as SeasonMode[]).map((key) => (
-                      <option key={key} value={key}>
-                        {SEASON_CONFIG[key].shortLabel}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label
-                    htmlFor="emitter-flow-input"
-                    className="block text-[11px] font-semibold text-[var(--ink-secondary)]"
-                  >
-                    Flow (L/hr/palm)
-                  </label>
-                  <input
-                    id="emitter-flow-input"
-                    type="number"
-                    min={20}
-                    max={500}
-                    step={10}
-                    value={
-                      emitterFlowLphPerTree ??
-                      calc.modeConfig.flowRateLphPerTree
-                    }
-                    onChange={(e) => {
-                      const val = Number.parseInt(e.target.value, 10);
-                      updateParams({
-                        emitterFlowLphPerTree:
-                          Number.isFinite(val) && val >= 20 && val <= 500
-                            ? val
-                            : null,
-                      });
-                    }}
-                    className="mt-1 h-9 w-full rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-2.5 font-mono-tabular text-xs font-medium text-[var(--ink-primary)]"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Compact 4-language worker script preview */}
-          <div className="rounded-xl border border-[var(--hairline-subtle)] bg-[var(--surface-subtle)] px-3 py-2 text-center font-mono-tabular text-[11px] text-[var(--ink-secondary)]">
-            <span className="font-arabic font-semibold text-[#14362B] dark:text-[#DEC298]" dir="rtl" lang="ur">اردو</span>
-            <span className="mx-1.5 text-[var(--ink-muted)]">·</span>
-            <span className="font-semibold text-[#14362B] dark:text-[#DEC298]" lang="hi">हिन्दी</span>
-            <span className="mx-1.5 text-[var(--ink-muted)]">·</span>
-            <span className="font-arabic font-semibold text-[#14362B] dark:text-[#DEC298]" dir="rtl" lang="ar">العربية</span>
-            <span className="mx-1.5 text-[var(--ink-muted)]">·</span>
-            <span className="font-semibold text-[#14362B] dark:text-[#DEC298]">EN</span>
-            <span className="ml-2 text-[10px] text-[var(--ink-muted)]">
-              — {calc.runtimeMinutes}m · {calc.grossLitresPerTree}L
+              سجل مياه الظفرة
             </span>
           </div>
+          <p className="font-mono-tabular text-xs text-[var(--ink-secondary)]">
+            {activeFarm.location} · {weather.tempMax.toFixed(1)}°C
+          </p>
+        </div>
 
-          {/* Primary WhatsApp CTA */}
-          <a
-            href={dailyWhatsAppUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="dwl-btn dwl-btn-primary dwl-btn-lg !min-h-[52px] w-full !text-sm sm:!text-base"
+        {/* Underline Farm Selector + 2 Real Pilot Testers Pill */}
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div
+            role="tablist"
+            aria-label="Select Al Dhafra date palm farm"
+            className="flex items-center gap-6 overflow-x-auto pb-px"
           >
-            <ExternalLink className="h-4 w-4 shrink-0 text-[#DEC298]" />
-            <span>Send Today&apos;s Schedule on WhatsApp</span>
-            <ArrowRight className="h-4 w-4 shrink-0" strokeWidth={2} />
-          </a>
-        </section>
-
-        {/* RIGHT COLUMN (lg:col-span-7): Weather Strip, FAO-56 Comparison, 7-Day Sparkline, ROI + MRV, Staggered Tiles */}
-        <div className="space-y-5 lg:col-span-7">
-          {/* 1. Live Liwa ET0 Weather Strip */}
-          <StaggerList className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <StaggerItem>
-              <div className="emblem-card rounded-2xl p-3.5">
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
-                  <Thermometer className="h-3.5 w-3.5 text-[#C2410C] dark:text-[#F97316]" />
-                  <span>Liwa Max Temp</span>
-                </div>
-                <p className="mt-1 font-mono-tabular text-lg font-bold text-[var(--ink-primary)]">
-                  {weather.tempMax.toFixed(1)}°C
-                </p>
-              </div>
-            </StaggerItem>
-
-            <StaggerItem>
-              <div className="emblem-card rounded-2xl p-3.5">
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
-                  <CloudSun className="h-3.5 w-3.5 text-[#1D6FA5] dark:text-[#2E93D6]" />
-                  <span>Live ET₀</span>
-                </div>
-                <p className="mt-1 font-mono-tabular text-lg font-bold text-[#1D6FA5] dark:text-[#2E93D6]">
-                  {weather.et0.toFixed(1)}{" "}
-                  <span className="text-xs font-medium text-[var(--ink-muted)]">
-                    mm/d
+            {operationalFarms.map((farm) => {
+              const isActive = farm.id === activeFarm.id;
+              return (
+                <button
+                  key={farm.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => selectFarm(farm.id)}
+                  className={`relative shrink-0 pb-2 text-xs transition-colors sm:text-sm ${
+                    isActive
+                      ? "font-semibold text-[#14362B] dark:text-[#DEC298]"
+                      : "font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                  }`}
+                >
+                  <span className="whitespace-nowrap">
+                    {farm.shortName} ({farm.palmCount})
                   </span>
-                </p>
-              </div>
-            </StaggerItem>
+                  {isActive && (
+                    <motion.span
+                      layoutId="hydrology-farm-underline"
+                      transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                      className="absolute inset-x-0 bottom-0 h-[2px] bg-[#14362B] dark:bg-[#DEC298]"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
 
-            <StaggerItem>
-              <div className="emblem-card rounded-2xl p-3.5">
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
-                  <Wind className="h-3.5 w-3.5 text-[#157347] dark:text-[#34D399]" />
-                  <span>Arid Humidity</span>
-                </div>
-                <p className="mt-1 font-mono-tabular text-lg font-bold text-[var(--ink-primary)]">
-                  {desertHumidityPct}%{" "}
-                  <span className="text-xs font-medium text-[var(--ink-muted)]">
-                    RH
-                  </span>
-                </p>
-              </div>
-            </StaggerItem>
+          <button
+            type="button"
+            onClick={() => setShowPilotModal(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#157347]/40 bg-[#157347]/10 px-3 py-1 font-mono-tabular text-[11px] font-semibold text-[#157347] transition-colors hover:bg-[#157347]/15 dark:border-[#34D399]/40 dark:bg-[#34D399]/15 dark:text-[#34D399]"
+          >
+            <ClipboardList className="h-3.5 w-3.5" />
+            <span>{Math.max(2, testerFarms.length)} Real Pilot Testers</span>
+          </button>
+        </div>
+      </header>
 
-            <StaggerItem>
-              <div className="emblem-card rounded-2xl p-3.5">
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
-                  <CalendarClock className="h-3.5 w-3.5 text-[#9F7C50] dark:text-[#DEC298]" />
-                  <span>Next Flush</span>
-                </div>
-                <p className="mt-1 truncate text-sm font-bold text-[#9F7C50] dark:text-[#DEC298] pt-0.5">
-                  {calc.nextFlushDate}
-                </p>
-              </div>
-            </StaggerItem>
-          </StaggerList>
+      {/* 2. Asymmetric 5/7 Hydrological Atelier Grid */}
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
+        {/* LEFT 5 COLS: Deep Oasis-Emerald Focal Instrument Console */}
+        <section
+          aria-label="Oasis Hydrology Instrument Console"
+          className="oasis-console instrument-crosshair overflow-hidden rounded-[24px] lg:col-span-5"
+        >
+          {/* 6px Falaj Ribbon */}
+          <div aria-hidden="true" className="falaj-ribbon" />
 
-          {/* 2. Animated FAO-56 vs. 300 L Baseline Comparison Bar */}
-          <section className="emblem-card rounded-2xl p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-5 p-5 sm:p-6">
+            <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-[var(--ink-primary)]">
-                  FAO-56 Requirement vs. 300 L Flood Baseline
-                </h2>
-                <p className="text-xs text-[var(--ink-muted)]">
-                  Real Ayers &amp; Westcot leaching divisor{" "}
-                  <span className="font-mono-tabular">1 / (1 − LF)</span> — no
-                  artificial cap
+                <p className="font-mono-tabular text-[10px] uppercase tracking-[0.16em] text-[#D9BA8C]">
+                  {activeFarm.shortName}
                 </p>
+                <h2 className="mt-0.5 font-editorial text-lg font-semibold text-[#F5F2EA]">
+                  Valve &amp; Salinity Console
+                </h2>
               </div>
-              <span className="font-mono-tabular text-xs font-semibold text-[#157347] dark:text-[#34D399]">
+              <span
+                className={`rounded-sm border px-2 py-0.5 font-mono-tabular text-[10px] font-semibold uppercase tracking-wider ${
+                  calc.peakSummerDeficitWarning
+                    ? "border-[#F97316]/60 bg-[#F97316]/20 text-[#FDBA74]"
+                    : "border-[#38A3E0]/50 bg-[#38A3E0]/15 text-[#BAE6FD]"
+                }`}
+              >
                 {calc.peakSummerDeficitWarning
-                  ? "Peak Summer Demand"
-                  : `${calc.dailySavedLitres.toLocaleString()} L saved / day`}
+                  ? `+${calc.grossLitresPerTree - BASELINE_LITRES_PER_TREE}L Deficit`
+                  : `−${calc.savingsPct}% vs Flood`}
               </span>
             </div>
 
+            {/* Animated Circular SVG Gauge */}
+            <WaterAllocationGauge
+              grossLitresPerTree={calc.grossLitresPerTree}
+              runtimeMinutes={calc.runtimeMinutes}
+              effectiveFlowLphPerTree={calc.effectiveFlowLphPerTree}
+              leachingPct={calc.salinityConfig.leachingPct}
+              kc={calc.kc}
+              isDeficit={calc.peakSummerDeficitWarning}
+            />
+
+            {/* Tactile Dark-Console Hardware Switches */}
+            <div className="space-y-3.5 border-t border-[#D9BA8C]/20 pt-4">
+              {/* Delivery Mode */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between font-mono-tabular text-[10px] uppercase tracking-wider text-[#B6C7BF]">
+                  <span>Delivery Mode</span>
+                  <span className="text-[#D9BA8C]">
+                    Eff. {calc.modeConfig.efficiencyPct}%
+                  </span>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label="Delivery mode"
+                  className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#07130F]/80 p-1 ring-1 ring-[#D9BA8C]/20"
+                >
+                  {MODE_OPTIONS.map((opt) => {
+                    const active = mode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() =>
+                          updateParams({
+                            mode: opt.id,
+                            emitterFlowLphPerTree: null,
+                          })
+                        }
+                        className={`rounded-lg px-2 py-1.5 text-center transition-colors ${
+                          active
+                            ? "bg-[#184A3B] text-[#F5F2EA] ring-1 ring-[#D9BA8C]/60"
+                            : "text-[#9FB5AC] hover:text-[#F5F2EA]"
+                        }`}
+                      >
+                        <span className="block text-xs font-semibold">
+                          {opt.label}
+                        </span>
+                        <span className="block font-mono-tabular text-[9px] text-[#D9BA8C]">
+                          {opt.eff}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Groundwater Salinity */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between font-mono-tabular text-[10px] uppercase tracking-wider text-[#B6C7BF]">
+                  <span>Groundwater Salinity</span>
+                  <span className="text-[#38A3E0]">
+                    1/(1−{calc.salinityConfig.leachingFraction.toFixed(2)})
+                  </span>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label="Groundwater salinity"
+                  className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#07130F]/80 p-1 ring-1 ring-[#D9BA8C]/20"
+                >
+                  {SALINITY_OPTIONS.map((opt) => {
+                    const active = salinity === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => updateParams({ salinity: opt.id })}
+                        className={`rounded-lg px-2 py-1.5 text-center transition-colors ${
+                          active
+                            ? "bg-[#1D6FA5] text-white ring-1 ring-[#38A3E0]"
+                            : "text-[#9FB5AC] hover:text-[#F5F2EA]"
+                        }`}
+                      >
+                        <span className="block text-xs font-semibold">
+                          {opt.label}
+                        </span>
+                        <span className="block font-mono-tabular text-[9px] opacity-85">
+                          LF {opt.lf}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Season Calibration */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between font-mono-tabular text-[10px] uppercase tracking-wider text-[#B6C7BF]">
+                  <span>Season Calibration</span>
+                  <span className="text-[#D9BA8C]">
+                    Kc {calc.kc.toFixed(2)}
+                  </span>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label="Season calibration"
+                  className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#07130F]/80 p-1 ring-1 ring-[#D9BA8C]/20"
+                >
+                  {SEASON_OPTIONS.map((opt) => {
+                    const active = season === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => updateParams({ season: opt.id })}
+                        className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors ${
+                          active
+                            ? "bg-[#D9BA8C]/20 text-[#F5F2EA] ring-1 ring-[#D9BA8C]/70"
+                            : "text-[#9FB5AC] hover:text-[#F5F2EA]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* RIGHT 7 COLS: Open-Air Editorial Hydrology Ledger (Zero Nested White Boxes) */}
+        <div className="space-y-8 lg:col-span-7">
+          {/* Top Hairline Band: Mechanical Borehole Odometer Drum + Next Salt Flush */}
+          <section className="grid grid-cols-1 gap-6 border-b border-[var(--hairline)] pb-6 sm:grid-cols-12 sm:items-center">
+            <div className="space-y-2 sm:col-span-7">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-mono-tabular text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+                  Borehole Meter · {activeFarm.meterId}
+                </p>
+                <Link
+                  href="/meter"
+                  className="font-mono-tabular text-[10px] font-semibold uppercase tracking-wider text-[#1D6FA5] hover:underline dark:text-[#38A3E0]"
+                >
+                  Log Photo →
+                </Link>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="odometer-drum"
+                  role="img"
+                  aria-label={`Borehole meter reading ${latestRegisterM3.toFixed(1)} cubic metres`}
+                >
+                  {latestRegisterM3
+                    .toFixed(1)
+                    .padStart(7, "0")
+                    .replace(".", "")
+                    .split("")
+                    .map((digit, i, arr) => (
+                      <span
+                        key={i}
+                        className={`odometer-digit ${
+                          i === arr.length - 1 ? "odometer-digit-decimal" : ""
+                        }`}
+                      >
+                        {digit}
+                      </span>
+                    ))}
+                </div>
+                <span className="font-mono-tabular text-sm font-bold text-[var(--ink-secondary)]">
+                  m³
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--ink-muted)]">
+                Simulated weekly register · Red cell indicates 0.1 m³ tenths
+              </p>
+            </div>
+
+            <div className="sm:col-span-5 sm:border-l sm:border-[var(--hairline)] sm:pl-6">
+              <p className="font-mono-tabular text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+                Next Salt Flush
+              </p>
+              <p className="mt-1 font-editorial text-2xl font-bold text-[#14362B] dark:text-[#DEC298]">
+                {calc.nextFlushDate}
+              </p>
+              <p className="mt-0.5 font-mono-tabular text-[11px] text-[var(--ink-secondary)]">
+                {SALINITY_TIERS[salinity].shortTier} ·{" "}
+                {IRRIGATION_MODES[mode].label}
+              </p>
+            </div>
+          </section>
+
+          {/* Middle Hairline Band: FAO-56 vs 300 L Baseline + 3 Open-Air Top-Rule KPI Columns */}
+          <section className="space-y-5 border-b border-[var(--hairline)] pb-7">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <p className="font-mono-tabular text-[10px] uppercase tracking-[0.14em] text-[#1D6FA5] dark:text-[#38A3E0]">
+                  Ayers &amp; Westcot 1/(1−LF) Model
+                </p>
+                <h2 className="mt-0.5 font-editorial text-xl font-semibold text-[var(--ink-primary)]">
+                  FAO-56 Target vs. 300 L Traditional Flood Baseline
+                </h2>
+              </div>
+              <Link
+                href="/ledger"
+                className="font-mono-tabular text-[11px] font-semibold uppercase tracking-wider text-[#14362B] hover:underline dark:text-[#DEC298]"
+              >
+                30d MRV →
+              </Link>
+            </div>
+
+            {/* Animated Comparison Bars */}
             <div className="space-y-3">
-              {/* FAO-56 Gross Bar */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-[var(--ink-primary)]">
-                    FAO-56 Today ({IRRIGATION_MODES[mode].label} · LF{" "}
+                    FAO-56 Target ({IRRIGATION_MODES[mode].label} · LF{" "}
                     {calc.salinityConfig.leachingPct}%)
                   </span>
                   <span
                     className={`font-mono-tabular font-bold ${
                       calc.peakSummerDeficitWarning
                         ? "text-[#C2410C] dark:text-[#F97316]"
-                        : "text-[#1D6FA5] dark:text-[#2E93D6]"
+                        : "text-[#1D6FA5] dark:text-[#38A3E0]"
                     }`}
                   >
                     <AnimatedNumber value={calc.grossLitresPerTree} /> L/palm
                   </span>
                 </div>
-                <div className="h-3 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)] border border-[var(--hairline-subtle)]">
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--surface-raised)]">
                   <motion.div
                     initial={{ scaleX: 0 }}
                     animate={{ scaleX: faoScaleX }}
@@ -966,313 +704,283 @@ export default function OverviewPage() {
                     className={`h-full w-full rounded-full ${
                       calc.peakSummerDeficitWarning
                         ? "bg-gradient-to-r from-[#C2410C] to-[#F97316]"
-                        : "bg-gradient-to-r from-[#14362B] via-[#1D6FA5] to-[#2E93D6]"
+                        : "bg-gradient-to-r from-[#14362B] via-[#1D6FA5] to-[#38A3E0]"
                     }`}
                   />
                 </div>
               </div>
 
-              {/* 300 L Traditional Flood Baseline Bar */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[var(--ink-secondary)]">
+                  <span className="text-[var(--ink-secondary)]">
                     Traditional Flood Baseline
                   </span>
                   <span className="font-mono-tabular font-semibold text-[var(--ink-secondary)]">
                     {BASELINE_LITRES_PER_TREE} L/palm
                   </span>
                 </div>
-                <div className="h-3 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)] border border-[var(--hairline-subtle)]">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-raised)]">
                   <motion.div
                     initial={{ scaleX: 0 }}
                     animate={{ scaleX: baselineScaleX }}
                     transition={{ type: "spring", stiffness: 220, damping: 26 }}
                     style={{ transformOrigin: "left center" }}
-                    className="h-full w-full rounded-full bg-[#C4A47C]/65 dark:bg-[#DEC298]/55"
+                    className="h-full w-full rounded-full bg-[#C4A47C]/70 dark:bg-[#DEC298]/55"
                   />
                 </div>
               </div>
             </div>
 
-            {/* Peak Summer Deficit Warning Banner when gross > 300 L */}
+            {/* Peak Summer Deficit Alert */}
             <AnimatePresence initial={false}>
               {calc.peakSummerDeficitWarning && (
                 <motion.div
-                  key="peak-summer-deficit"
-                  initial={{ opacity: 0, y: -4, height: 0 }}
-                  animate={{ opacity: 1, y: 0, height: "auto" }}
-                  exit={{ opacity: 0, y: -4, height: 0 }}
-                  transition={{ duration: 0.24, ease: MOTION_EASE }}
+                  key="peak-summer-alert"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.22, ease: MOTION_EASE }}
                   className="overflow-hidden"
                 >
-                  <div className="flex items-start gap-2.5 rounded-xl border border-[#C2410C]/40 bg-[#C2410C]/10 p-3 text-xs text-[#9A3412] dark:border-[#F97316]/40 dark:bg-[#F97316]/15 dark:text-[#FDBA74]">
+                  <div className="flex items-start gap-2.5 rounded-xl border border-[#C2410C]/45 bg-[#C2410C]/10 p-3 text-xs text-[#9A3412] dark:border-[#F97316]/45 dark:bg-[#F97316]/15 dark:text-[#FDBA74]">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <div>
-                      <p className="font-semibold">
-                        Peak Summer Deficit Warning ({calc.grossLitresPerTree}{" "}
-                        L/palm &gt; 300 L baseline)
-                      </p>
-                      <p className="mt-0.5 opacity-90">
-                        Under high ET₀ and {calc.salinityConfig.leachingPct}%
-                        salt leaching (1 / (1 − LF)), full crop demand exceeds
-                        the 300 L/palm flat baseline. Split night/dawn pulses
-                        and monitor borehole drawdown.
-                      </p>
-                    </div>
+                    <p>
+                      <strong>Peak Summer Deficit Warning:</strong>{" "}
+                      {calc.grossLitresPerTree} L/palm exceeds 300 L baseline
+                      under {calc.salinityConfig.leachingPct}% salt leaching —
+                      no artificial 295 L cap applied.
+                    </p>
                   </div>
                 </motion.div>
               )}
             </AnimatePresence>
-          </section>
 
-          {/* 3. Animated 7-Day ET0 / Allocation Forecast Sparkline */}
-          <section className="emblem-card rounded-2xl p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-bold text-[var(--ink-primary)]">
-                  7-Day Liwa ET₀ &amp; Allocation Trend
-                </h2>
-                <p className="text-xs text-[var(--ink-muted)]">
-                  Projected daily L/palm under current mode &amp; salinity
+            {/* 3 Open-Air Top-Rule KPI Columns */}
+            <div className="grid grid-cols-1 gap-5 pt-2 sm:grid-cols-3">
+              <div className="border-t-2 border-[#1D6FA5] pt-3 dark:border-[#38A3E0]">
+                <p className="font-mono-tabular text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                  Daily Water Saved
+                </p>
+                <p className="mt-1 font-editorial text-2xl font-bold text-[#1D6FA5] dark:text-[#38A3E0] tabular-nums">
+                  <AnimatedNumber value={calc.dailySavedLitres} />{" "}
+                  <span className="font-mono-tabular text-xs font-semibold">
+                    L
+                  </span>
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--ink-secondary)]">
+                  {palmCount.toLocaleString()} palms ·{" "}
+                  {calc.dailySavedRuntimeMinutes}m less pumping
                 </p>
               </div>
-              <span className="font-mono-tabular text-[11px] text-[var(--ink-muted)]">
-                {weather.source === "live"
-                  ? "Open-Meteo Live"
-                  : "Liwa Climatology"}
-              </span>
-            </div>
-            <ForecastSparkline
-              points={forecastPoints}
-              isDeficit={calc.peakSummerDeficitWarning}
-            />
-          </section>
 
-          {/* Compact Mechanical Borehole Meter Summary */}
-          <div className="emblem-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
-            <div className="min-w-0">
-              <p className="font-mono-tabular text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
-                Borehole Meter · {activeFarm.meterId}
-              </p>
-              <p className="text-xs text-[var(--ink-secondary)]">
-                Simulated weekly register reading (m³)
-              </p>
-            </div>
-            <Link href="/meter" className="inline-flex items-center gap-2 hover:opacity-90">
-              <span className="odometer-drum odometer-drum-sm" aria-label={`Meter reading ${activeFarm.baseRegisterM3.toFixed(1)} cubic metres`}>
-                {activeFarm.baseRegisterM3
-                  .toFixed(1)
-                  .padStart(7, "0")
-                  .replace(".", "")
-                  .split("")
-                  .map((digit, i, arr) => (
-                    <span
-                      key={i}
-                      className={`odometer-digit ${i === arr.length - 1 ? "odometer-digit-decimal" : ""}`}
-                    >
-                      {digit}
-                    </span>
-                  ))}
-              </span>
-              <span className="font-mono-tabular text-xs font-semibold text-[var(--ink-secondary)]">m³</span>
-            </Link>
-          </div>
-
-          {/* 4. Compact Borehole Pump Energy ROI (AED/month) + EAD/ADAFSA Zero-Hardware MRV */}
-          <section
-            aria-label="Borehole pump ROI and institutional MRV summary"
-            className="emblem-card rounded-2xl p-5 space-y-4"
-          >
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {/* Pump Energy ROI */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#157347]/12 text-[#157347] dark:bg-[#34D399]/18 dark:text-[#34D399]">
-                      <Zap className="h-4 w-4" />
-                    </span>
-                    <h2 className="text-sm font-bold text-[var(--ink-primary)]">
-                      Pump Energy ROI
-                    </h2>
-                  </div>
-                  <EmblemChip variant="emerald">Live Estimate</EmblemChip>
-                </div>
-
-                <div className="rounded-xl border border-[var(--hairline-subtle)] bg-[var(--surface-subtle)] p-3">
-                  <p className="text-2xl font-bold tracking-tight text-[#157347] dark:text-[#34D399] tabular-nums">
-                    AED <AnimatedNumber value={pumpSavings.monthlySavingsAed} />
-                    <span className="text-xs font-semibold text-[var(--ink-secondary)]">
-                      {" "}
-                      / mo
-                    </span>
-                  </p>
-                  <p className="mt-0.5 font-mono-tabular text-[11px] text-[var(--ink-secondary)]">
-                    {pumpSavings.monthlySavedHours} hrs/mo ·{" "}
-                    {energySource === "diesel"
-                      ? `${pumpSavings.monthlySavedDieselLitres.toLocaleString()} L diesel`
-                      : `${pumpSavings.monthlySavedKwh.toLocaleString()} kWh`}{" "}
-                    · AED {pumpSavings.annualSavingsAed.toLocaleString()}/yr
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label
-                      htmlFor="pump-kw-input"
-                      className="block text-[11px] font-semibold text-[var(--ink-secondary)]"
-                    >
-                      Pump (kW)
-                    </label>
-                    <input
-                      id="pump-kw-input"
-                      type="number"
-                      min={1}
-                      max={250}
-                      value={pumpKw}
-                      onChange={(e) => {
-                        const val = Number.parseFloat(e.target.value);
-                        if (Number.isFinite(val) && val >= 1 && val <= 250) {
-                          updateParams({ pumpKw: val });
-                        }
-                      }}
-                      className="mt-1 h-8 w-full rounded-lg border border-[var(--hairline)] bg-[var(--surface-subtle)] px-2 font-mono-tabular text-xs text-[var(--ink-primary)]"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="energy-source-select"
-                      className="block text-[11px] font-semibold text-[var(--ink-secondary)]"
-                    >
-                      Power
-                    </label>
-                    <select
-                      id="energy-source-select"
-                      value={energySource}
-                      onChange={(e) =>
-                        updateParams({
-                          energySource: e.target.value as "electric" | "diesel",
-                        })
-                      }
-                      className="mt-1 h-8 w-full rounded-lg border border-[var(--hairline)] bg-[var(--surface-subtle)] px-2 text-xs text-[var(--ink-primary)]"
-                    >
-                      <option value="electric">
-                        Grid (AED {DEFAULT_UAE_AGRI_TARIFF_AED}/kWh)
-                      </option>
-                      <option value="diesel">
-                        Diesel (AED {DEFAULT_UAE_DIESEL_AED.toFixed(2)}/L)
-                      </option>
-                    </select>
-                  </div>
-                </div>
+              <div className="border-t-2 border-[#157347] pt-3 dark:border-[#34D399]">
+                <p className="font-mono-tabular text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                  Farmer Pump ROI
+                </p>
+                <p className="mt-1 font-editorial text-2xl font-bold text-[#157347] dark:text-[#34D399] tabular-nums">
+                  AED <AnimatedNumber value={pumpSavings.monthlySavingsAed} />
+                  <span className="font-mono-tabular text-xs font-semibold">
+                    /mo
+                  </span>
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--ink-secondary)]">
+                  {pumpKw} kW {energySource} · {pumpSavings.monthlySavedHours}{" "}
+                  hrs/mo
+                </p>
               </div>
 
-              {/* EAD / ADAFSA Zero-Hardware MRV */}
-              <div className="flex flex-col justify-between space-y-3 sm:border-l sm:border-[var(--hairline-subtle)] sm:pl-4">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#1D6FA5]/12 text-[#1D6FA5] dark:bg-[#2E93D6]/18 dark:text-[#2E93D6]">
-                        <Building2 className="h-4 w-4" />
-                      </span>
-                      <h2 className="text-sm font-bold text-[var(--ink-primary)]">
-                        EAD &amp; ADAFSA MRV
-                      </h2>
-                    </div>
-                    <EmblemChip variant="water">Zero-Hardware</EmblemChip>
-                  </div>
-
-                  <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
-                    Friday WhatsApp meter-photo audits deliver regional Liwa
-                    aquifer reporting at{" "}
-                    <strong className="font-semibold text-[var(--ink-primary)]">
-                      &lt;1% the cost of IoT telemetry
-                    </strong>{" "}
-                    — supporting EAD conservation incentives &amp; ADAFSA
-                    subsidy compliance with zero field sensors.
-                  </p>
-                </div>
-
-                <Link
-                  href="/ledger"
-                  className="dwl-btn dwl-btn-secondary !min-h-[38px] w-full !text-xs"
-                >
-                  <span>Open 30-Day MRV Ledger</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
+              <div className="border-t-2 border-[#C4A47C] pt-3 dark:border-[#DEC298]">
+                <p className="font-mono-tabular text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                  EAD / ADAFSA MRV
+                </p>
+                <p className="mt-1 font-editorial text-2xl font-bold text-[var(--ink-primary)]">
+                  Zero IoT
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--ink-secondary)]">
+                  &lt;1% sensor cost · Friday meter audits
+                </p>
               </div>
             </div>
           </section>
 
-          {/* 5. Staggered Quick-Action Navigation Tiles */}
-          <nav aria-label="Farm tools menu">
-            <StaggerList className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {MENU_TILES.map((tile, idx) => {
-                const Icon = tile.icon;
-                const isWide = idx === MENU_TILES.length - 1;
-                const isSosActive =
-                  tile.href === "/sos" && valveStatus === "sos";
+          {/* Bottom Band: Native 4-Language Worker Field Dispatch */}
+          <section className="space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-mono-tabular text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+                  Worker Field Dispatch (06:00 AM)
+                </p>
+                <h2 className="mt-0.5 font-editorial text-lg font-semibold text-[var(--ink-primary)]">
+                  Native 4-Language WhatsApp Instruction
+                </h2>
+              </div>
 
-                return (
-                  <StaggerItem
-                    key={tile.href}
-                    className={isWide ? "col-span-2 sm:col-span-2" : ""}
-                  >
-                    <Link
-                      href={tile.href}
-                      className={`emblem-card emblem-card-interactive group relative flex h-full rounded-2xl p-4 hover:border-[var(--gold)] ${
-                        isWide
-                          ? "flex-row items-center gap-3.5"
-                          : "flex-col justify-between gap-3"
-                      } ${
-                        isSosActive
-                          ? "!border-[#C2410C]/60 dark:!border-[#F97316]/60"
-                          : ""
+              <div
+                role="tablist"
+                aria-label="Worker language"
+                className="flex items-center gap-1"
+              >
+                {LANG_OPTIONS.map((opt) => {
+                  const active = language === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => updateParams({ language: opt.id })}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        active
+                          ? "border-[#14362B] bg-[#14362B] text-[#F5F2EA] dark:border-[#DEC298] dark:bg-[#DEC298] dark:text-[#0A1310]"
+                          : "border-[var(--hairline)] bg-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <span
-                          className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tile.accentClass}`}
-                        >
-                          <Icon className="h-5 w-5" strokeWidth={1.85} />
-                        </span>
+                      <span dir={opt.dir} className={opt.dir === "rtl" ? "font-arabic" : ""}>
+                        {opt.native}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-                        {!isWide && isSosActive && (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C2410C] dark:bg-[#F97316] px-2 py-0.5 font-mono-tabular text-[10px] font-semibold text-white">
-                            <span
-                              aria-hidden="true"
-                              className="relative flex h-2 w-2"
-                            >
-                              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75" />
-                              <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
-                            </span>
-                            SOS
-                          </span>
-                        )}
-                      </div>
+            <div
+              dir={dailyMsg.dir}
+              className={`rounded-xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-4 text-sm leading-relaxed whitespace-pre-line text-[var(--ink-primary)] ${
+                dailyMsg.dir === "rtl" ? "font-arabic text-base" : ""
+              }`}
+            >
+              {dailyMsg.text}
+            </div>
 
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-[var(--ink-primary)]">
-                          {tile.title}
-                        </p>
-                        <p className="mt-0.5 text-xs leading-snug text-[var(--ink-secondary)]">
-                          {tile.subtitle}
-                        </p>
-                      </div>
+            {dispatchSentToast && (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-xl border border-[#157347]/35 bg-[#157347]/10 px-3.5 py-2 text-xs font-medium text-[#157347] dark:text-[#34D399]"
+              >
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>{dispatchSentToast}</span>
+              </div>
+            )}
 
-                      {isWide && (
-                        <ArrowRight
-                          className="h-4 w-4 shrink-0 text-[var(--ink-muted)] transition-transform group-hover:translate-x-0.5"
-                          strokeWidth={1.85}
-                        />
-                      )}
-                    </Link>
-                  </StaggerItem>
-                );
-              })}
-            </StaggerList>
-          </nav>
+            <div className="flex flex-col gap-2.5 sm:flex-row">
+              <button
+                type="button"
+                onClick={handleSimulateDispatch}
+                className="dwl-btn dwl-btn-primary !min-h-[46px] flex-1 !text-sm"
+              >
+                <Send className="h-4 w-4 text-[#DEC298]" />
+                <span>Simulate 6:00 AM Dispatch</span>
+              </button>
+              <a
+                href={dailyWhatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="dwl-btn dwl-btn-secondary !min-h-[46px] !text-sm"
+              >
+                <ExternalLink className="h-4 w-4" />
+                <span>Open in WhatsApp</span>
+              </a>
+            </div>
+          </section>
         </div>
       </div>
+
+      {/* Real Pilot Testers Modal */}
+      <AnimatePresence>
+        {showPilotModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+            onClick={() => setShowPilotModal(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.2, ease: MOTION_EASE }}
+              onClick={(e) => e.stopPropagation()}
+              className="emblem-card w-full max-w-lg overflow-hidden rounded-2xl"
+            >
+              <div aria-hidden="true" className="falaj-ribbon" />
+              <div className="space-y-4 p-5 sm:p-6">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-mono-tabular text-[10px] uppercase tracking-[0.14em] text-[#157347] dark:text-[#34D399]">
+                      data_source: real · Verified UAE Usability Log
+                    </p>
+                    <h2 className="mt-0.5 font-editorial text-xl font-bold text-[var(--ink-primary)]">
+                      Real User Pilot &amp; Usability Log (2 Testers)
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Close real pilot testers modal"
+                    onClick={() => setShowPilotModal(false)}
+                    className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
+                  Real UAE household testers who validated the 4-language
+                  WhatsApp dispatch and UI workflow before Al Dhafra farm field
+                  trials. Kept separate from the date-palm borehole calculator
+                  so <strong>Al Mazrouei Date Farm</strong> stays agronomically
+                  accurate.
+                </p>
+
+                <div className="space-y-2.5">
+                  {testerFarms.map((tester) => {
+                    const isT1 = tester.id === "tester-balcony-1";
+                    return (
+                      <div
+                        key={tester.id}
+                        className="rounded-xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-3.5 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-semibold text-[var(--ink-primary)]">
+                            {tester.shortName}
+                          </p>
+                          <span className="font-mono-tabular text-[11px] font-semibold text-[#157347] dark:text-[#34D399]">
+                            {isT1 ? "14 potted plants" : "22 plants"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[var(--ink-secondary)]">
+                          {isT1
+                            ? "Watering can + basic drip every 2 days. Understood daily allocation & duration; advice to use less water made them rethink usage."
+                            : "Hose watering every morning (4–5 min). Liked WhatsApp reminder flow; flagged need for tap-water mode & plain-language labels."}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <Link
+                    href="/farms#real-pilot-log"
+                    onClick={() => setShowPilotModal(false)}
+                    className="inline-flex items-center gap-1.5 font-mono-tabular text-xs font-semibold text-[#1D6FA5] hover:underline dark:text-[#38A3E0]"
+                  >
+                    <span>Open Full Pilot Log on /farms</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setShowPilotModal(false)}
+                    className="dwl-btn dwl-btn-secondary !min-h-[36px] !text-xs"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </PageTransition>
   );
 }

@@ -1,20 +1,37 @@
 import type { Metadata, Viewport } from "next";
-import type { CSSProperties } from "react";
+import { Amiri, Inter, JetBrains_Mono, Playfair_Display } from "next/font/google";
 import "./globals.css";
 import { AppStateProvider } from "@/context/AppStateContext";
 import AppShell from "@/components/AppShell";
 import AnimatedWaterBackdrop from "@/components/AnimatedWaterBackdrop";
 
-const GOOGLE_FONTS_URL =
-  "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap";
+const playfair = Playfair_Display({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-editorial",
+  display: "swap",
+});
 
-const FONT_VARS = {
-  "--font-plus-jakarta-sans": "'Plus Jakarta Sans', system-ui, sans-serif",
-  "--font-ibm-plex-sans-arabic":
-    "'IBM Plex Sans Arabic', system-ui, sans-serif",
-  "--font-ibm-plex-mono":
-    "'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace",
-} as CSSProperties;
+const amiri = Amiri({
+  subsets: ["arabic", "latin"],
+  weight: ["400", "700"],
+  variable: "--font-arabic",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-mono-tech",
+  display: "swap",
+});
+
+const inter = Inter({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-inter",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "Dhafra Water Ledger — سجل مياه الظفرة",
@@ -36,8 +53,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F8F9FA" },
-    { media: "(prefers-color-scheme: dark)", color: "#0B1512" },
+    { media: "(prefers-color-scheme: light)", color: "#F3F2EC" },
+    { media: "(prefers-color-scheme: dark)", color: "#0A1310" },
   ],
 };
 
@@ -49,15 +66,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning style={FONT_VARS}>
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${playfair.variable} ${amiri.variable} ${jetbrainsMono.variable} ${inter.variable}`}
+    >
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link
-          rel="preconnect"
-          href="https://fonts.gstatic.com"
-          crossOrigin="anonymous"
-        />
-        <link rel="stylesheet" href={GOOGLE_FONTS_URL} />
         <link rel="icon" href="/favicon.ico" sizes="any" />
         <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
         <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
@@ -68,7 +82,7 @@ export default function RootLayout({
         />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-screen font-sans text-[var(--ink-primary)] antialiased">
+      <body className="paper-grain topo-contours min-h-screen font-sans text-[var(--ink-primary)] antialiased">
         <AnimatedWaterBackdrop />
         <AppStateProvider>
           <AppShell>{children}</AppShell>

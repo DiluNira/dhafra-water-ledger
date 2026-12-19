@@ -3,7 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --ground: #f8f9fa;
+  --ground: #f3f2ec;
   --surface: #ffffff;
   --surface-subtle: #f1f5f3;
   --surface-raised: #e8efeb;
@@ -35,7 +35,7 @@
 }
 
 .dark {
-  --ground: #0b1512;
+  --ground: #0a1310;
   --surface: #12211c;
   --surface-subtle: #162a23;
   --surface-raised: #1c352c;
@@ -75,8 +75,8 @@ body {
   background-color: transparent;
   color: var(--ink-primary);
   font-family:
-    var(--font-plus-jakarta-sans), var(--font-ibm-plex-sans-arabic),
-    "Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, -apple-system,
+    var(--font-inter), var(--font-arabic),
+    "Inter", system-ui, -apple-system,
     BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
@@ -84,13 +84,12 @@ body {
 
 .font-arabic {
   font-family:
-    var(--font-ibm-plex-sans-arabic), var(--font-plus-jakarta-sans),
-    "IBM Plex Sans Arabic", sans-serif;
+    var(--font-arabic), Georgia, serif;
 }
 
 .font-mono-tabular {
   font-family:
-    var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, Menlo, Monaco,
+    var(--font-mono-tech), ui-monospace, SFMono-Regular, Menlo, Monaco,
     Consolas, "Liberation Mono", monospace;
   font-variant-numeric: tabular-nums;
 }
@@ -613,5 +612,41 @@ body {
   min-width: 1.15rem;
   height: 1.55rem;
   font-size: 0.85rem;
+}
+
+.font-editorial {
+  font-family: var(--font-editorial), Georgia, serif;
+}
+
+/* Tactile 3% SVG feTurbulence limestone paper grain + subtle topographic water contours */
+.paper-grain {
+  background-color: var(--ground);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23g)' opacity='0.03'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='220' viewBox='0 0 360 220'%3E%3Cpath d='M0 44 Q 90 14, 180 44 T 360 44 M0 112 Q 90 82, 180 112 T 360 112 M0 178 Q 90 148, 180 178 T 360 178' fill='none' stroke='%2312372A' stroke-opacity='0.04' stroke-width='1'/%3E%3C/svg%3E");
+}
+
+.dark .paper-grain {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='220' viewBox='0 0 360 220'%3E%3Cpath d='M0 44 Q 90 14, 180 44 T 360 44 M0 112 Q 90 82, 180 112 T 360 112 M0 178 Q 90 148, 180 178 T 360 178' fill='none' stroke='%23DEC298' stroke-opacity='0.045' stroke-width='1'/%3E%3C/svg%3E");
+}
+
+/* 6px Falaj water-channel & oasis chevron ribbon */
+.falaj-ribbon {
+  height: 6px;
+  width: 100%;
+  background-repeat: repeat-x;
+  background-size: 40px 6px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='6' viewBox='0 0 40 6'%3E%3Crect width='40' height='6' fill='%2312372A'/%3E%3Cpath d='M0 3 Q 5 0.5, 10 3 T 20 3 T 30 3 T 40 3' fill='none' stroke='%2338A3E0' stroke-width='1.6'/%3E%3Cpolygon points='10,1 13,3 10,5 7,3' fill='%23D9BA8C'/%3E%3Cpolygon points='30,1 33,3 30,5 27,3' fill='%23F5F2EA'/%3E%3C/svg%3E");
+}
+
+/* Deep Oasis-Emerald Focal Instrument Console */
+.oasis-console {
+  background: linear-gradient(155deg, #102B22 0%, #0A1B16 62%, #0E2936 100%);
+  border: 1px solid rgba(217, 186, 140, 0.34);
+  color: #F3F6F4;
+  box-shadow:
+    0 20px 44px rgba(10, 27, 22, 0.34),
+    inset 0 1px 0 rgba(217, 186, 140, 0.14);
 }
 
