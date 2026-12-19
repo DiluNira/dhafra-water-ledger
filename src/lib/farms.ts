@@ -322,7 +322,13 @@ export function generate30DayLedger(
   ];
 
   const baseSalinity =
-    farm.salinity === "high" ? 42.0 : farm.salinity === "medium" ? 27.5 : 12.6;
+    farm.salinity === "tap"
+      ? 0.6
+      : farm.salinity === "high"
+        ? 42.0
+        : farm.salinity === "medium"
+          ? 27.5
+          : 12.6;
 
   return baseEt0Wave.map((dayEt0, idx) => {
     const dayNum = idx + 1;
@@ -347,7 +353,12 @@ export function generate30DayLedger(
 
     const dateLabel = isToday ? "Today" : `D-${30 - dayNum}`;
     const actualPerTree = Math.round(verifiedActualLitres / farm.palmCount);
-    const flushDip = dayNum % 4 === 0 ? -1.4 : (idx % 3) * 0.4;
+    const flushDip =
+      farm.salinity === "tap"
+        ? 0
+        : dayNum % 4 === 0
+          ? -1.4
+          : (idx % 3) * 0.4;
     const salinityDsM = Number((baseSalinity + flushDip).toFixed(1));
 
     return {
