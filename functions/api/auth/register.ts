@@ -18,6 +18,7 @@ import {
   sanitizePhone,
   sanitizeText,
 } from "../../_lib/db";
+import { verifyHumanChallenge } from "./challenge";
 
 interface RegisterBody {
   name?: string;
@@ -28,6 +29,10 @@ interface RegisterBody {
   role?: string;
   inviteCode?: string;
   invite_code?: string;
+  challengeToken?: string;
+  challengeAnswer?: string | number;
+  acceptedPrivacy?: boolean;
+  website?: string;
 }
 
 function timingSafeEqual(a: string, b: string): boolean {
@@ -65,30 +70,48 @@ export async function onRequestPost(context: PagesContext) {
 
     const body = parsed.data;
 
-    // Invite-only gate: allow either an authenticated admin OR a valid INVITE_CODE secret
+    // Anti-bot & consent gate: allow admin, valid INVITE_CODE, OR verified human + Privacy Policy consent
     const caller = await getSessionFromRequest(context.request, context.env);
     const isAdminCaller = caller?.role === "admin";
+    const configuredInvite = (context.env?.INVITE_CODE ?? "").trim();
+    const providedInvite = sanitizeText(
+      body.inviteCode ?? body.invite_code,
+      128
+    );
+    const hasValidInvite = Boolean(
+      configuredInvite &&
+        providedInvite &&
+        timingSafeEqual(providedInvite, configuredInvite)
+    );
 
-    if (!isAdminCaller) {
-      const configuredInvite = (context.env?.INVITE_CODE ?? "").trim();
-      if (!configuredInvite) {
+    if (!isAdminCaller && !hasValidInvite) {
+      if (typeof body.website === "string" && body.website.trim().length > 0) {
+        return Response.json(
+          { ok: false, error: "Automated submission rejected." },
+          { status: 403, headers: corsHeaders }
+        );
+      }
+
+      const humanCheck = await verifyHumanChallenge(
+        body.challengeToken,
+        body.challengeAnswer,
+        context.env
+      );
+      if (!humanCheck.ok) {
+        return Response.json(
+          { ok: false, error: humanCheck.reason },
+          { status: 403, headers: corsHeaders }
+        );
+      }
+
+      if (body.acceptedPrivacy !== true) {
         return Response.json(
           {
             ok: false,
             error:
-              "Account registration is invite-only. Ask an administrator for an invite code.",
+              "Please review and accept the Privacy Policy before creating an account.",
           },
-          { status: 403, headers: corsHeaders }
-        );
-      }
-      const providedInvite = sanitizeText(
-        body.inviteCode ?? body.invite_code,
-        128
-      );
-      if (!providedInvite || !timingSafeEqual(providedInvite, configuredInvite)) {
-        return Response.json(
-          { ok: false, error: "Invalid or missing invite code." },
-          { status: 403, headers: corsHeaders }
+          { status: 400, headers: corsHeaders }
         );
       }
     }

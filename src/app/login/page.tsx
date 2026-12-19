@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -11,6 +11,7 @@ import {
   LogOut,
   Mail,
   Phone,
+  RefreshCw,
   ShieldCheck,
   User,
 } from "lucide-react";
@@ -27,36 +28,88 @@ export default function LoginPage() {
   const [authMode, setAuthMode] = useState<AuthMode>("signin");
   const [tab, setTab] = useState<CredentialTab>("phone");
   const [name, setName] = useState("");
-  const [inviteCode, setInviteCode] = useState("");
   const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+
+  // Human verification & legal consent state
+  const [challengePrompt, setChallengePrompt] = useState("");
+  const [challengeToken, setChallengeToken] = useState("");
+  const [challengeAnswer, setChallengeAnswer] = useState("");
+  const [loadingChallenge, setLoadingChallenge] = useState(false);
+  const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
+  const [honeypot, setHoneypot] = useState("");
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const loadHumanChallenge = useCallback(async () => {
+    setLoadingChallenge(true);
+    setChallengeAnswer("");
+    try {
+      const res = await fetch("/api/auth/challenge", { cache: "no-store" });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        prompt?: string;
+        challengeToken?: string;
+      };
+      if (res.ok && data.ok && data.prompt && data.challengeToken) {
+        setChallengePrompt(data.prompt);
+        setChallengeToken(data.challengeToken);
+      } else {
+        setChallengePrompt("");
+        setChallengeToken("");
+      }
+    } catch {
+      setChallengePrompt("");
+      setChallengeToken("");
+    } finally {
+      setLoadingChallenge(false);
+    }
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
+
+    if (authMode === "register") {
+      if (!acceptedPrivacy) {
+        setError(
+          "Please review and accept the Privacy Policy before creating an account."
+        );
+        return;
+      }
+      if (!challengeToken || !challengeAnswer.trim()) {
+        setError(
+          "Please solve the human verification question to confirm you are a real person."
+        );
+        return;
+      }
+    }
+
     setSubmitting(true);
 
     try {
       const endpoint =
         authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+      const registerExtras =
+        authMode === "register"
+          ? {
+              name,
+              challengeToken,
+              challengeAnswer: challengeAnswer.trim(),
+              acceptedPrivacy,
+              website: honeypot,
+            }
+          : {};
+
       const payload =
         tab === "phone"
-          ? {
-              ...(authMode === "register" ? { name, inviteCode } : {}),
-              phone,
-              pin,
-            }
-          : {
-              ...(authMode === "register" ? { name, inviteCode } : {}),
-              email,
-              password,
-            };
+          ? { ...registerExtras, phone, pin }
+          : { ...registerExtras, email, password };
 
       const res = await fetch(endpoint, {
         method: "POST",
@@ -65,7 +118,7 @@ export default function LoginPage() {
         body: JSON.stringify(payload),
       });
 
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
         user?: AuthUser;
@@ -73,6 +126,9 @@ export default function LoginPage() {
 
       if (!res.ok || !data.ok || !data.user) {
         setError(data.error || "Sign in failed. Please check your details.");
+        if (authMode === "register") {
+          void loadHumanChallenge();
+        }
         return;
       }
 
@@ -205,6 +261,7 @@ export default function LoginPage() {
               onClick={() => {
                 setAuthMode("register");
                 setError(null);
+                void loadHumanChallenge();
               }}
               className={`min-h-[46px] rounded-lg text-sm font-semibold transition-colors ${
                 authMode === "register"
@@ -245,7 +302,6 @@ export default function LoginPage() {
               <span>Email + Password</span>
             </button>
           </div>
-
 
           {/* Quick Multi-Tenant Demo Account Switcher */}
           <div className="rounded-2xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-3.5 space-y-2.5">
@@ -294,6 +350,23 @@ export default function LoginPage() {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
+            {/* Invisible anti-bot honeypot field */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none fixed -left-[9999px] top-0 h-0 w-0 overflow-hidden opacity-0"
+            >
+              <label htmlFor="dwl-website-hp">Website</label>
+              <input
+                id="dwl-website-hp"
+                name="website"
+                type="text"
+                tabIndex={-1}
+                autoComplete="off"
+                value={honeypot}
+                onChange={(e) => setHoneypot(e.target.value)}
+              />
+            </div>
+
             {authMode === "register" && (
               <div className="space-y-1.5">
                 <label
@@ -413,6 +486,76 @@ export default function LoginPage() {
               </>
             )}
 
+            {authMode === "register" && (
+              <>
+                {/* Human Verification (Anti-Bot) Challenge */}
+                <div className="rounded-xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
+                      <ShieldCheck className="h-4 w-4 text-[#157347] dark:text-[#34D399]" />
+                      <span>Human Verification</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void loadHumanChallenge()}
+                      disabled={loadingChallenge}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[#1D6FA5] hover:underline dark:text-[#2E93D6]"
+                    >
+                      <RefreshCw
+                        className={`h-3 w-3 ${loadingChallenge ? "animate-spin" : ""}`}
+                      />
+                      <span>New question</span>
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <label
+                      htmlFor="dwl-human-answer"
+                      className="font-mono-tabular text-sm font-semibold text-[var(--ink-primary)] shrink-0"
+                    >
+                      {loadingChallenge
+                        ? "Loading check..."
+                        : challengePrompt || 'Tap "New question"'}
+                    </label>
+                    <input
+                      id="dwl-human-answer"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      required
+                      autoComplete="off"
+                      value={challengeAnswer}
+                      onChange={(e) =>
+                        setChallengeAnswer(e.target.value.replace(/[^\d-]/g, ""))
+                      }
+                      placeholder="Answer"
+                      className="min-h-[44px] w-24 rounded-lg border border-[var(--hairline)] bg-[var(--surface)] px-3 font-mono-tabular text-base font-semibold text-[var(--ink-primary)] focus:outline-none focus:border-[#C4A47C]"
+                    />
+                  </div>
+                </div>
+
+                {/* Mandatory Privacy Policy Consent Checkbox */}
+                <label className="flex items-start gap-2.5 text-xs leading-relaxed text-[var(--ink-secondary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    required
+                    checked={acceptedPrivacy}
+                    onChange={(e) => setAcceptedPrivacy(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-[var(--hairline)] accent-[#14362B]"
+                  />
+                  <span>
+                    I confirm I am a real person and agree to the{" "}
+                    <Link
+                      href="/privacy"
+                      className="font-semibold text-[#1D6FA5] underline underline-offset-2 dark:text-[#2E93D6]"
+                    >
+                      Privacy Policy
+                    </Link>{" "}
+                    (UAE PDPL data protection notice).
+                  </span>
+                </label>
+              </>
+            )}
+
             {error && (
               <div
                 role="alert"
@@ -432,27 +575,6 @@ export default function LoginPage() {
               </div>
             )}
 
-            {authMode === "register" && (
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="auth-invite-code"
-                  className="block text-xs sm:text-sm font-semibold text-[var(--ink-primary)]"
-                >
-                  Invite Code
-                </label>
-                <input
-                  id="auth-invite-code"
-                  type="text"
-                  required
-                  autoComplete="off"
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value)}
-                  placeholder="Enter pilot invite code"
-                  className="w-full min-h-[48px] px-3.5 text-sm rounded-xl bg-[var(--surface-subtle)] border border-[var(--hairline)] text-[var(--ink-primary)] focus:outline-none focus:border-[#C4A47C]"
-                />
-              </div>
-            )}
-
             <button
               type="submit"
               disabled={submitting}
@@ -462,7 +584,7 @@ export default function LoginPage() {
                 {submitting
                   ? "Please wait..."
                   : authMode === "register"
-                    ? "Create Farm Account"
+                    ? "Verify & Create Farm Account"
                     : "Sign In"}
               </span>
             </button>
@@ -482,11 +604,18 @@ export default function LoginPage() {
         </section>
       )}
 
-      {/* Subtle footer link to Team Database Setup */}
-      <div className="pt-1 text-center">
+      {/* Subtle footer links to Privacy Policy & Team Database Setup */}
+      <div className="pt-1 flex items-center justify-center gap-4 text-xs font-medium text-[var(--ink-muted)]">
+        <Link
+          href="/privacy"
+          className="transition-colors hover:text-[#1D6FA5] dark:hover:text-[#2E93D6] hover:underline underline-offset-4"
+        >
+          Privacy Policy
+        </Link>
+        <span aria-hidden="true">·</span>
         <Link
           href="/setup"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-muted)] transition-colors hover:text-[#1D6FA5] dark:hover:text-[#2E93D6]"
+          className="inline-flex items-center gap-1.5 transition-colors hover:text-[#1D6FA5] dark:hover:text-[#2E93D6]"
         >
           <Database className="h-3.5 w-3.5" />
           <span>Team Database Setup</span>
