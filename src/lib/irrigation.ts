@@ -75,6 +75,8 @@ export interface SalinityConfig {
   ecRange: string;
   leachingFraction: number;
   leachingPct: number;
+  /** Real extra water vs tap water: 1/(1-LF) - 1, rounded. */
+  extraWaterPct: number;
   flushCadence: string;
   flushCadenceDays: number;
   nextFlushDate: string;
@@ -108,6 +110,7 @@ export const SALINITY_TIERS: Record<SalinityTier, SalinityConfig> = {
     ecRange: "<1 dS/m",
     leachingFraction: 0,
     leachingPct: 0,
+    extraWaterPct: 0,
     flushCadence: "No salt flush needed",
     flushCadenceDays: 0,
     get nextFlushDate() {
@@ -116,11 +119,12 @@ export const SALINITY_TIERS: Record<SalinityTier, SalinityConfig> = {
   },
   low: {
     id: "low",
-    label: "Low salt — +15% extra water to flush salt",
+    label: "Low salt — about +18% extra water to flush salt",
     shortTier: "Low salt (<15 dS/m)",
     ecRange: "<15 dS/m",
     leachingFraction: 0.15,
     leachingPct: 15,
+    extraWaterPct: 18,
     flushCadence: "Every 14 days",
     flushCadenceDays: 14,
     get nextFlushDate() {
@@ -129,11 +133,12 @@ export const SALINITY_TIERS: Record<SalinityTier, SalinityConfig> = {
   },
   medium: {
     id: "medium",
-    label: "Medium salt — +30% extra water to flush salt",
+    label: "Medium salt — about +43% extra water to flush salt",
     shortTier: "Medium salt (20–35 dS/m)",
     ecRange: "20–35 dS/m",
     leachingFraction: 0.3,
     leachingPct: 30,
+    extraWaterPct: 43,
     flushCadence: "Every 7 days",
     flushCadenceDays: 7,
     get nextFlushDate() {
@@ -142,11 +147,12 @@ export const SALINITY_TIERS: Record<SalinityTier, SalinityConfig> = {
   },
   high: {
     id: "high",
-    label: "High salt — +40% extra water to flush salt",
+    label: "High salt — about +67% extra water to flush salt",
     shortTier: "High salt (40+ dS/m)",
     ecRange: "40+ dS/m",
     leachingFraction: 0.4,
     leachingPct: 40,
+    extraWaterPct: 67,
     flushCadence: "Every 4 days",
     flushCadenceDays: 4,
     get nextFlushDate() {

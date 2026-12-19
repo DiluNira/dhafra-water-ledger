@@ -1,6 +1,11 @@
+import { getSessionFromRequest } from "../_lib/auth";
 import {
   PagesContext,
   buildCorsHeaders,
+  checkSlidingWindowLimit,
+  getRequestClientIp,
+  getSql,
+  hashRateLimitKey,
   parseJsonBody,
   sanitizeText,
 } from "../_lib/db";
@@ -128,6 +133,25 @@ export async function onRequestPost(context: PagesContext) {
         },
         { status: 200, headers: corsHeaders }
       );
+    }
+
+    // Prevent unauthenticated quota-drain on live translation API (15 req / 60 min per hashed IP)
+    const session = await getSessionFromRequest(context.request, context.env);
+    if (!session) {
+      const ipHash = await hashRateLimitKey(`translate:${getRequestClientIp(context.request)}`);
+      const limit = await checkSlidingWindowLimit(getSql(context.env), `translate_anon:${ipHash}`, 15, 60, true);
+      if (!limit.allowed) {
+        return Response.json(
+          { ok: false, error: "Translation demo limit reached (15 requests/hour). Please sign in or try again later." },
+          {
+            status: 429,
+            headers: {
+              ...corsHeaders,
+              "Retry-After": String(limit.retryAfterSec),
+            },
+          }
+        );
+      }
     }
 
     // Strictly use dedicated TRANSLATE_API_KEY (separate from GEMINI_API_KEY)

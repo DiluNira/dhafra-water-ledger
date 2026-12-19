@@ -273,7 +273,7 @@ export default function MeterPage() {
             <strong className="font-semibold text-[var(--ink-primary)]">
               Interactive Demo Mode (Local Only — sign in to save to Neon).
             </strong>{" "}
-            Meter photo extraction works live, and saved readings update your
+            The photo is attached and you confirm the reading (automatic reading is optional and not active in this demo). Saved readings update your
             local odometer without mutating database rows.
           </span>
         </div>
@@ -300,7 +300,7 @@ export default function MeterPage() {
           ) : visionResult?.mode === "client_fallback_required" ? (
             <EmblemChip variant="gold">Client OCR / Manual</EmblemChip>
           ) : (
-            <EmblemChip variant="gold">Photo OCR Ready</EmblemChip>
+            <EmblemChip variant="gold">Manual confirm</EmblemChip>
           )}
         </div>
 

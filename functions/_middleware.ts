@@ -99,7 +99,8 @@ function checkRateLimit(
   const isStrict =
     pathname.startsWith("/api/auth/") ||
     pathname.startsWith("/api/admin/") ||
-    pathname.startsWith("/api/vision/");
+    pathname.startsWith("/api/vision/") ||
+    pathname.startsWith("/api/translate");
   const bucket = isStrict ? "strict" : "api";
   const limit = isStrict ? STRICT_LIMIT : API_LIMIT;
   const key = `${bucket}:${ip}`;

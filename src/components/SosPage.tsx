@@ -237,7 +237,7 @@ export default function SosPage() {
             <strong className="font-semibold text-[var(--ink-primary)]">
               Interactive Demo Mode (Local Only — sign in to save to Neon).
             </strong>{" "}
-            Photo diagnostics run live, and SOS dispatches update local state
+            The photo is attached for the supplier and you confirm the fault and valve size. SOS dispatches update local state
             without mutating live database records.
           </span>
         </div>
@@ -295,7 +295,7 @@ export default function SosPage() {
                 2. Snap / Upload Broken Valve Photo
               </p>
               <p className="text-xs text-[var(--ink-muted)]">
-                Identifies the fault &amp; matches the closest Liwa spare part
+                Attaches the photo. You confirm the fault, then we match a part from the demo catalog
               </p>
             </div>
             <label className="dwl-btn dwl-btn-secondary !min-h-[44px] cursor-pointer">

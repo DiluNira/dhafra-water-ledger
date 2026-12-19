@@ -86,6 +86,9 @@ export default function LedgerPage() {
           <p className="text-sm sm:text-base text-[var(--ink-secondary)]">
             -{displaySavedPct}% vs {BASELINE_LITRES_PER_TREE} L/palm baseline
           </p>
+          <p className="text-xs text-[var(--ink-muted)]">
+            Typical-day estimate. Varies with salinity setting and season.
+          </p>
         </div>
 
         <div
@@ -196,7 +199,7 @@ export default function LedgerPage() {
               Commercial IoT (Netafim / Toro / Probes)
             </p>
             <p className="text-xs leading-relaxed text-[var(--ink-secondary)] sm:col-span-8 sm:text-sm">
-              High upfront capex, probe corrosion in &gt;40 dS/m hypersaline soils (60% of Al Dhafra samples per EAD), and English-only dashboards.
+              High upfront hardware cost, sensors that need upkeep in highly saline soil (EAD&apos;s farm survey found average soil salinity of 8–16 dS/m), and dashboards that are often English-only.
             </p>
           </div>
           <div className="grid grid-cols-1 gap-1 p-4 sm:grid-cols-12 sm:items-center sm:gap-4">

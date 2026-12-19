@@ -13,6 +13,7 @@ import {
   getSql,
   maskPhoneNumber,
   parseDataSource,
+  withRlsSql,
   type PagesContext,
 } from "../../_lib/db";
 import { requireAuthOrBearer } from "../../_lib/auth";
@@ -531,8 +532,8 @@ export async function onRequestPost(context: PagesContext) {
           ? "simulated"
           : requestedSource;
 
-      const persistTask = Promise.all([
-        sql`
+      const persistTask = withRlsSql(sql, { role: "admin" }, (txn) => [
+        txn`
           INSERT INTO whatsapp_messages (
             id, farm_id, direction, phone, intent, body, reply_text, data_source, created_at
           )
@@ -542,7 +543,7 @@ export async function onRequestPost(context: PagesContext) {
           )
           ON CONFLICT DO NOTHING
         `,
-        sql`
+        txn`
           INSERT INTO whatsapp_messages (
             id, farm_id, direction, phone, intent, body, reply_text, data_source, created_at
           )

@@ -314,9 +314,9 @@ export default function FarmsPage() {
                 className="w-full min-h-[48px] px-3.5 text-base rounded-xl bg-[var(--surface-subtle)] border border-[var(--hairline)] text-[var(--ink-primary)]"
               >
                 <option value="tap">Tap water (no salt flush)</option>
-                <option value="low">Low (+15% extra water to flush salt)</option>
-                <option value="medium">Medium (+30% extra water to flush salt)</option>
-                <option value="high">High (+40% extra water to flush salt)</option>
+                <option value="low">Low (+18% extra water to flush salt)</option>
+                <option value="medium">Medium (+43% extra water to flush salt)</option>
+                <option value="high">High (+67% extra water to flush salt)</option>
               </select>
             </div>
             <div className="space-y-1">

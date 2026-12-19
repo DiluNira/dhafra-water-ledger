@@ -3,6 +3,7 @@ import {
   buildCorsHeaders,
   getDatabaseMode,
   getSql,
+  withRlsSql,
   type PagesContext,
 } from "../../_lib/db";
 import { PRELOADED_FARMS } from "../../../src/lib/farms";
@@ -89,13 +90,16 @@ export async function onRequestPost(context: PagesContext) {
 
     let farms: CronFarmRow[] = [];
     if (sql) {
-      farms = (await sql`
-        SELECT id, name, short_name, palm_count, mode, salinity, language,
-               worker_name, worker_phone, data_source
-        FROM farms
-        WHERE data_source != 'test'
-        ORDER BY created_at ASC
-      `) as CronFarmRow[];
+      const [rows] = await withRlsSql(sql, { role: "admin" }, (txn) => [
+        txn`
+          SELECT id, name, short_name, palm_count, mode, salinity, language,
+                 worker_name, worker_phone, data_source
+          FROM farms
+          WHERE data_source != 'test'
+          ORDER BY created_at ASC
+        `,
+      ]);
+      farms = (rows ?? []) as unknown as CronFarmRow[];
     } else {
       farms = PRELOADED_FARMS.filter((f) => f.dataSource !== "test").map((f) => ({
         id: f.id,

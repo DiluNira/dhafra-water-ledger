@@ -4,8 +4,27 @@
 
 - **Live Deployment (Cloudflare Pages):** https://dhafra-water-ledger.pages.dev
 - **WhatsApp Webhook Endpoint:** https://dhafra-water-ledger.pages.dev/api/whatsapp/webhook
+- **For judges:** start with [JUDGES.md](JUDGES.md) (what is real vs simulated, how it works, how to run it).
+- **Demo video:** (link added before the deadline)
 
 A zero-hardware **WhatsApp Business Assistant + Farm Owner Dashboard** built for Al Dhafra's date palm farms. Farm workers receive daily **6:00 AM irrigation valve runtimes** in **Urdu, Hindi, Arabic, or English** via WhatsApp, submit Friday borehole water-meter photos for weekly verification, and report broken valves with instant Liwa/Al Dhafra spare-part matching—synced to a live Neon Postgres-backed Farm Owner Dashboard.
+
+## Changes since Milestone 3
+
+Based on feedback from our two outside testers (a household balcony gardener and a neighbour who waters by hose):
+
+- Added a "Tap water" option with no salt flush, for gardens that don't use saline borehole water.
+- Added a Hose mode that works in litres per minute and shows minutes and litres per palm.
+- Lowered the plant minimum to 1 so small gardens can use it.
+- Replaced technical salinity wording with plain-language labels and decluttered the Today header.
+- Corrected the salt-flush labels to the real extra water (about +18% / +43% / +67%).
+- Added multi-tenant accounts and farm-ownership checks on the API.
+- Softened claims: the EAD/ADAFSA lines now say "proposed", and simulated data is labelled on every page.
+- Meter and SOS pages now say plainly that the farmer confirms the reading or fault (automatic photo reading is optional and not active in the demo).
+- Added a human-verification step on registration and a privacy policy page.
+- Added an Outside Tester Log (2 testers) showing what they said and what we changed.
+
+Commits authored as "Team 404" were made by team member Diluksh Fernando.
 
 ## What Is Real vs. Simulated
 
@@ -67,7 +86,7 @@ Private Abu Dhabi farm boreholes have **no volumetric water tariff**, so Dhafra 
    - `ADMIN_WHATSAPP_NUMBER`, `NEXT_PUBLIC_ADMIN_WHATSAPP`
    - `INVITE_CODE` — invite code for public self-registration
 
-## Automated 06:00 AM Daily Dispatch & Live Vision OCR
+## Optional: 06:00 AM Daily Dispatch & Vision OCR (not active in the demo deployment)
 
 - **Daily Dispatch Endpoint (`POST /api/cron/daily-dispatch`):** Protected strictly by `Authorization: Bearer <CRON_SECRET>` (fail-closed `401` if unset or mismatched). Fetches live Liwa $ET_0$ from Open-Meteo, loads all active farms (`data_source != 'test'`), computes FAO-56 `1/(1-LF)` irrigation runtimes, and dispatches 3-line native-language WhatsApp instructions via Meta Cloud API `v21.0` when `WHATSAPP_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID` are set (or returns a structured `sandbox_dry_run` summary otherwise).
 - **Cloudflare Cron Trigger Schedule:** Configure a Cloudflare Worker Cron Trigger at `0 2 * * *` (02:00 UTC = **06:00 AM UAE GST**) calling `POST https://dhafra-water-ledger.pages.dev/api/cron/daily-dispatch` with header `Authorization: Bearer <CRON_SECRET>`.

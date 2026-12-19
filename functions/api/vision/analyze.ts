@@ -1,5 +1,10 @@
+import { getSessionFromRequest } from "../../_lib/auth";
 import {
   buildCorsHeaders,
+  checkSlidingWindowLimit,
+  getRequestClientIp,
+  getSql,
+  hashRateLimitKey,
   sanitizeText,
   type PagesContext,
 } from "../../_lib/db";
@@ -165,6 +170,25 @@ export async function onRequestPost(context: PagesContext) {
         { ok: false, error: "Image payload exceeds 1.2 MB limit." },
         { status: 413, headers: corsHeaders }
       );
+    }
+
+    // Prevent unauthenticated quota-drain on Gemini Vision API (15 req / 60 min per hashed IP)
+    const session = await getSessionFromRequest(context.request, context.env);
+    if (!session) {
+      const ipHash = await hashRateLimitKey(`vision:${getRequestClientIp(context.request)}`);
+      const limit = await checkSlidingWindowLimit(getSql(context.env), `vision_anon:${ipHash}`, 15, 60, true);
+      if (!limit.allowed) {
+        return Response.json(
+          { ok: false, error: "Vision demo limit reached (15 requests/hour). Please sign in or try again later." },
+          {
+            status: 429,
+            headers: {
+              ...corsHeaders,
+              "Retry-After": String(limit.retryAfterSec),
+            },
+          }
+        );
+      }
     }
 
     const apiKey = context.env?.GEMINI_API_KEY?.trim();

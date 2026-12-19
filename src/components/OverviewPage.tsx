@@ -46,9 +46,9 @@ const SALINITY_OPTIONS: {
   plainLabel: string;
 }[] = [
   { id: "tap", label: "Tap water", flush: "No flush", plainLabel: "Tap water · No salt flush" },
-  { id: "low", label: "Low", flush: "+15% salt flush", plainLabel: "Low salt · +15% extra water to flush salt" },
-  { id: "medium", label: "Med", flush: "+30% salt flush", plainLabel: "Medium salt · +30% extra water to flush salt" },
-  { id: "high", label: "High", flush: "+40% salt flush", plainLabel: "High salt · +40% extra water to flush salt" },
+  { id: "low", label: "Low", flush: "+18% salt flush", plainLabel: "Low salt · +18% extra water to flush salt" },
+  { id: "medium", label: "Med", flush: "+43% salt flush", plainLabel: "Medium salt · +43% extra water to flush salt" },
+  { id: "high", label: "High", flush: "+67% salt flush", plainLabel: "High salt · +67% extra water to flush salt" },
 ];
 
 const SEASON_OPTIONS: { id: SeasonMode; label: string }[] = [
@@ -840,7 +840,7 @@ export default function OverviewPage() {
                           Ayers &amp; Westcot
                         </span>
                         <span className="font-semibold text-[var(--ink-primary)]">
-                          {salinity === "tap" ? "Tap water (no extra salt flush)" : `+${calc.salinityConfig.leachingPct}% extra water to flush salt (1/(1−${calc.salinityConfig.leachingFraction.toFixed(2)}))`}
+                          {salinity === "tap" ? "Tap water (no extra salt flush)" : `+${calc.salinityConfig.extraWaterPct}% extra water to flush salt (1/(1−${calc.salinityConfig.leachingFraction.toFixed(2)}))`}
                         </span>
                       </div>
                       <div>
