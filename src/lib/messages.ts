@@ -49,17 +49,50 @@ export interface FormattedWhatsAppMessage {
   languageLabel: string;
 }
 
+export interface WhatsAppTextSegment {
+  text: string;
+  bold: boolean;
+}
+
+/**
+ * Parses WhatsApp `*bold*` spans into structured segments so UI previews
+ * render semantic `<strong>` elements with zero raw asterisks on screen,
+ * while raw `wa.me` deep links preserve native WhatsApp formatting.
+ */
+export function parseWhatsAppBoldSegments(
+  text: string
+): WhatsAppTextSegment[] {
+  const segments: WhatsAppTextSegment[] = [];
+  const regex = /\*([^*\n]+)\*/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      segments.push({ text: text.slice(lastIndex, match.index), bold: false });
+    }
+    segments.push({ text: match[1], bold: true });
+    lastIndex = regex.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    segments.push({ text: text.slice(lastIndex), bold: false });
+  }
+
+  return segments;
+}
+
 const MODE_TRANSLATIONS: Record<WorkerLanguage, Record<IrrigationMode, string>> =
   {
     ur: {
-      drip: "ڈرپ (Drip)",
-      bubbler: "ببلر (Bubbler)",
-      flood: "بیسن فلڈ (Flood)",
+      drip: "ڈرپ",
+      bubbler: "ببلر",
+      flood: "فلڈ",
     },
     hi: {
-      drip: "ड्रिप (Drip)",
-      bubbler: "बब्लर (Bubbler)",
-      flood: "फ्लड बेसिन (Flood)",
+      drip: "ड्रिप",
+      bubbler: "बब्लर",
+      flood: "फ्लड",
     },
     ar: {
       drip: "ري بالتنقيط",
@@ -82,29 +115,24 @@ export function buildWaMeLink(text: string, recipientPhone?: string): string {
   return `https://wa.me/${waId}?text=${encodeURIComponent(text)}`;
 }
 
+/**
+ * Ultra-scannable 3-line 06:00 AM worker field instruction in Urdu, Hindi, Arabic, or English.
+ * Preserves `*bold*` markers for WhatsApp deep links; UI previews render them as `<strong>`.
+ */
 export function formatDailyPushMessage({
   farmName,
-  palmCount,
   mode,
-  salinity,
   language,
   calc,
-  et0,
-  tempMax,
 }: DailyPushMessageInput): FormattedWhatsAppMessage {
-  const totalKl = (calc.totalDailyLitres / 1000).toFixed(1);
-  const savedKl = (calc.dailySavedLitres / 1000).toFixed(1);
   const modeLabel = MODE_TRANSLATIONS[language][mode];
   const langMeta = WORKER_LANGUAGES[language];
-  const deficitNoteEn = calc.peakSummerDeficitWarning
-    ? "\n⚠️ Peak Summer Deficit Warning: ET0 demand exceeds 300 L/palm baseline."
-    : "";
 
   if (language === "ur") {
     return {
       dir: "rtl",
       languageLabel: langMeta.label,
-      text: `السلام علیکم — *سجل مياه الظفرة (06:00)*\nمزرعہ: ${farmName}\nلیوا موسم: ET0 ${et0} mm · زیادہ سے زیادہ ${tempMax}°C\n\n*آج والو چلائیں: ${calc.runtimeMinutes} منٹ*\nفی کھجور: ${calc.grossLitresPerTree} لیٹر (${palmCount} درخت · ${modeLabel})\nکل پانی: ${totalKl} kL (${calc.peakSummerDeficitWarning ? "گرمی کا اضافی تقاضا > 300 L/درخت" : `بچت: ${savedKl} kL / ${calc.savingsPct}%`})\nنمکیات لیچنگ: LF ${calc.salinityConfig.leachingPct}% (${calc.salinityConfig.ecRange}) · اگلا فلش: ${calc.nextFlushDate}\n\n• والو بند کرنے پر *1* لکھیں\n• جمعہ کو میٹر کی تصویر بھیجیں\n• ٹوٹا والو ہو تو تصویر یا *SOS* بھیجیں\nآپریشنز واٹس ایپ: ${ADMIN_WHATSAPP_DISPLAY}`,
+      text: `*والو چلائیں: ${calc.runtimeMinutes} منٹ* (${farmName} · ${modeLabel})\nوالو بند کرنے پر *1* لکھیں · اگلا نمکیات فلش: ${calc.nextFlushDate}\n*جمعہ:* میٹر کی تصویر بھیجیں · *لیک:* تصویر یا *SOS* بھیجیں`,
     };
   }
 
@@ -112,7 +140,7 @@ export function formatDailyPushMessage({
     return {
       dir: "ltr",
       languageLabel: langMeta.label,
-      text: `नमस्ते — *Dhafra Water Ledger (06:00)*\nफार्म: ${farmName}\nलिवा मौसम: ET0 ${et0} mm · अधिकतम ${tempMax}°C\n\n*आज वाल्व चलाएं: ${calc.runtimeMinutes} मिनट*\nप्रति खजूर: ${calc.grossLitresPerTree} L (${palmCount} पेड़ · ${modeLabel})\nकुल पानी: ${totalKl} kL (${calc.peakSummerDeficitWarning ? "गर्मी की अधिक मांग > 300 L/पेड़" : `बचत: ${savedKl} kL / ${calc.savingsPct}%`})\nखारापन लीचिंग: LF ${calc.salinityConfig.leachingPct}% (${calc.salinityConfig.ecRange}) · अगला फ्लश: ${calc.nextFlushDate}\n\n• वाल्व बंद होने पर *1* भेजें\n• शुक्रवार को मीटर की फोटो भेजें\n• टूटा वाल्व दिखे तो फोटो या *SOS* भेजें\nऑपरेशंस व्हाट्सएप: ${ADMIN_WHATSAPP_DISPLAY}`,
+      text: `*वाल्व चलाएं: ${calc.runtimeMinutes} मिनट* (${farmName} · ${modeLabel})\nवाल्व बंद करने पर *1* भेजें · अगला सॉल्ट फ्लश: ${calc.nextFlushDate}\n*शुक्रवार:* मीटर की फोटो भेजें · *लीक:* फोटो या *SOS* भेजें`,
     };
   }
 
@@ -120,17 +148,14 @@ export function formatDailyPushMessage({
     return {
       dir: "rtl",
       languageLabel: langMeta.label,
-      text: `السلام عليكم — *سجل مياه الظفرة (06:00 صباحاً)*\nالمزرعة: ${farmName}\nطقس ليوا: التبخر المرجعي ${et0} ملم · العظمى ${tempMax}°C\n\n*تشغيل المحبس اليوم: ${calc.runtimeMinutes} دقيقة*\nلكل نخلة: ${calc.grossLitresPerTree} لتر (${palmCount} نخلة · ${modeLabel})\nالإجمالي: ${totalKl} ألف لتر (${calc.peakSummerDeficitWarning ? "تحذير ذروة الصيف: الطلب يتجاوز 300 لتر/نخلة" : `توفير: ${savedKl} ألف لتر / ${calc.savingsPct}%`})\nغسيل الملوحة: LF ${calc.salinityConfig.leachingPct}% (${calc.salinityConfig.ecRange}) · الغسيل القادم: ${calc.nextFlushDate}\n\n• أرسل *1* عند إغلاق المحبس\n• أرسل صورة العداد يوم الجمعة\n• عند كسر أي محبس أرسل صورة أو *SOS*\nعمليات سجل المياه: ${ADMIN_WHATSAPP_DISPLAY}`,
+      text: `*تشغيل المحبس: ${calc.runtimeMinutes} دقيقة* (${farmName} · ${modeLabel})\nأرسل *1* عند إغلاق المحبس · الغسيل القادم: ${calc.nextFlushDate}\n*الجمعة:* أرسل صورة العداد · *تسرب:* أرسل صورة أو *SOS*`,
     };
   }
-
-  const salinityWord =
-    salinity === "high" ? "High" : salinity === "medium" ? "Medium" : "Low";
 
   return {
     dir: "ltr",
     languageLabel: langMeta.label,
-    text: `*Dhafra Water Ledger — 06:00 Schedule*\nFarm: ${farmName}\nLiwa weather: ET0 ${et0} mm/d · Max ${tempMax}°C\n\n*Run main valve today: ${calc.runtimeMinutes} min*\nPer palm: ${calc.grossLitresPerTree} L (${palmCount} palms · ${modeLabel})\nTotal volume: ${totalKl} kL (${calc.peakSummerDeficitWarning ? "Exceeds 300 L/palm baseline" : `Saved: ${savedKl} kL / ${calc.savingsPct}% vs 300 L baseline`})${deficitNoteEn}\nSalinity (${salinityWord} ${calc.salinityConfig.ecRange}): LF ${calc.salinityConfig.leachingPct}% (1/(1-LF)) · Next flush: ${calc.nextFlushDate}\n\n• Reply *1* when valve closes\n• Send Friday borehole meter photo\n• Send broken valve photo or *SOS* for Liwa spare match\nFarm Ops WhatsApp: ${ADMIN_WHATSAPP_DISPLAY}`,
+    text: `*Run Valve: ${calc.runtimeMinutes} min* (${farmName} · ${modeLabel})\nReply *1* when valve is closed · Next flush: ${calc.nextFlushDate}\n*Friday:* send meter photo · *Leak:* send photo or *SOS*`,
   };
 }
 

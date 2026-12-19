@@ -36,6 +36,7 @@ import {
   formatBrokenValveSosMessage,
   formatDailyPushMessage,
   formatMeterPhotoCheckinMessage,
+  parseWhatsAppBoldSegments,
 } from "@/lib/messages";
 import { WeatherData } from "@/lib/weather";
 
@@ -780,7 +781,15 @@ export default function WhatsAppPanel({
                       msg.dir === "rtl" ? "font-arabic" : ""
                     }`}
                   >
-                    {msg.text}
+                    {parseWhatsAppBoldSegments(msg.text).map((seg, idx) =>
+                      seg.bold ? (
+                        <strong key={idx} className="font-semibold">
+                          {seg.text}
+                        </strong>
+                      ) : (
+                        <span key={idx}>{seg.text}</span>
+                      )
+                    )}
                   </p>
 
                   {msg.spareMatch && (

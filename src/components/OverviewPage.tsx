@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   Droplets,
   ExternalLink,
@@ -25,7 +26,11 @@ import {
   SeasonMode,
   WorkerLanguage,
 } from "@/lib/irrigation";
-import { buildWaMeLink, formatDailyPushMessage } from "@/lib/messages";
+import {
+  buildWaMeLink,
+  formatDailyPushMessage,
+  parseWhatsAppBoldSegments,
+} from "@/lib/messages";
 
 const MODE_OPTIONS: { id: IrrigationMode; label: string; eff: string }[] = [
   { id: "drip", label: "Drip", eff: "85%" },
@@ -33,14 +38,19 @@ const MODE_OPTIONS: { id: IrrigationMode; label: string; eff: string }[] = [
   { id: "flood", label: "Flood", eff: "60%" },
 ];
 
-const SALINITY_OPTIONS: { id: SalinityTier; label: string; lf: string }[] = [
-  { id: "low", label: "Low", lf: "15%" },
-  { id: "medium", label: "Med", lf: "30%" },
-  { id: "high", label: "High", lf: "40%" },
+const SALINITY_OPTIONS: {
+  id: SalinityTier;
+  label: string;
+  flush: string;
+  plainLabel: string;
+}[] = [
+  { id: "low", label: "Low", flush: "+15% flush", plainLabel: "Low Salinity · Light Flush" },
+  { id: "medium", label: "Med", flush: "+30% flush", plainLabel: "Medium Salinity · +Salt Flush" },
+  { id: "high", label: "High", flush: "+40% flush", plainLabel: "High Salinity · +Salt Flush" },
 ];
 
 const SEASON_OPTIONS: { id: SeasonMode; label: string }[] = [
-  { id: "winter", label: "Winter Live ET₀" },
+  { id: "winter", label: "Winter Mode" },
   { id: "summer", label: "Peak Summer" },
 ];
 
@@ -54,18 +64,14 @@ const LANG_OPTIONS: { id: WorkerLanguage; native: string; dir: "rtl" | "ltr" }[]
 interface WaterAllocationGaugeProps {
   grossLitresPerTree: number;
   runtimeMinutes: number;
-  effectiveFlowLphPerTree: number;
-  leachingPct: number;
-  kc: number;
+  summaryLabel: string;
   isDeficit: boolean;
 }
 
 function WaterAllocationGauge({
   grossLitresPerTree,
   runtimeMinutes,
-  effectiveFlowLphPerTree,
-  leachingPct,
-  kc,
+  summaryLabel,
   isDeficit,
 }: WaterAllocationGaugeProps) {
   const uid = useId().replace(/:/g, "");
@@ -238,9 +244,8 @@ function WaterAllocationGauge({
             </span>
           </div>
 
-          <span className="mt-1.5 font-mono-tabular text-[10px] text-[#B6C7BF]">
-            @{effectiveFlowLphPerTree} L/hr · LF {leachingPct}% · Kc{" "}
-            {kc.toFixed(2)}
+          <span className="mt-1.5 text-[10px] font-medium text-[#B6C7BF]">
+            {summaryLabel}
           </span>
         </div>
       </div>
@@ -272,9 +277,16 @@ export default function OverviewPage() {
   } = useAppState();
 
   const [showPilotModal, setShowPilotModal] = useState(false);
+  const [showFormula, setShowFormula] = useState(false);
   const [dispatchSentToast, setDispatchSentToast] = useState<string | null>(
     null
   );
+
+  const salinityPlainLabel =
+    SALINITY_OPTIONS.find((opt) => opt.id === salinity)?.plainLabel ??
+    "High Salinity · +Salt Flush";
+  const seasonPlainLabel = season === "winter" ? "Winter Mode" : "Peak Summer";
+  const modeEfficiencyLabel = `${calc.modeConfig.efficiencyPct}% ${IRRIGATION_MODES[mode].label} Efficiency`;
 
   const dailyMsg = useMemo(() => {
     return formatDailyPushMessage({
@@ -362,18 +374,14 @@ export default function OverviewPage() {
           </span>
         </div>
 
-        {/* Playfair + Amiri Title */}
+        {/* Active Farm Headline (no duplicate brand H1 below navbar) */}
         <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <div className="flex flex-wrap items-baseline gap-3">
-            <h1 className="font-editorial text-3xl font-semibold tracking-tight text-[var(--ink-primary)] sm:text-4xl">
-              Dhafra Water Ledger
+          <div className="flex flex-wrap items-baseline gap-2.5">
+            <h1 className="font-editorial text-2xl font-semibold tracking-tight text-[var(--ink-primary)] sm:text-3xl">
+              {activeFarm.name}
             </h1>
-            <span
-              lang="ar"
-              dir="rtl"
-              className="font-arabic text-2xl font-bold text-[#14362B] dark:text-[#DEC298]"
-            >
-              سجل مياه الظفرة
+            <span className="font-mono-tabular text-xs text-[var(--ink-muted)]">
+              {palmCount.toLocaleString()} palms
             </span>
           </div>
           <p className="font-mono-tabular text-xs text-[var(--ink-secondary)]">
@@ -466,9 +474,7 @@ export default function OverviewPage() {
             <WaterAllocationGauge
               grossLitresPerTree={calc.grossLitresPerTree}
               runtimeMinutes={calc.runtimeMinutes}
-              effectiveFlowLphPerTree={calc.effectiveFlowLphPerTree}
-              leachingPct={calc.salinityConfig.leachingPct}
-              kc={calc.kc}
+              summaryLabel={`${calc.modeConfig.efficiencyPct}% ${IRRIGATION_MODES[mode].label} · ${seasonPlainLabel}`}
               isDeficit={calc.peakSummerDeficitWarning}
             />
 
@@ -479,7 +485,7 @@ export default function OverviewPage() {
                 <div className="flex items-center justify-between font-mono-tabular text-[10px] uppercase tracking-wider text-[#B6C7BF]">
                   <span>Delivery Mode</span>
                   <span className="text-[#D9BA8C]">
-                    Eff. {calc.modeConfig.efficiencyPct}%
+                    {modeEfficiencyLabel}
                   </span>
                 </div>
                 <div
@@ -524,7 +530,7 @@ export default function OverviewPage() {
                 <div className="flex items-center justify-between font-mono-tabular text-[10px] uppercase tracking-wider text-[#B6C7BF]">
                   <span>Groundwater Salinity</span>
                   <span className="text-[#38A3E0]">
-                    1/(1−{calc.salinityConfig.leachingFraction.toFixed(2)})
+                    {salinityPlainLabel}
                   </span>
                 </div>
                 <div
@@ -551,7 +557,7 @@ export default function OverviewPage() {
                           {opt.label}
                         </span>
                         <span className="block font-mono-tabular text-[9px] opacity-85">
-                          LF {opt.lf}
+                          {opt.flush}
                         </span>
                       </button>
                     );
@@ -562,9 +568,9 @@ export default function OverviewPage() {
               {/* Season Calibration */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between font-mono-tabular text-[10px] uppercase tracking-wider text-[#B6C7BF]">
-                  <span>Season Calibration</span>
+                  <span>Season</span>
                   <span className="text-[#D9BA8C]">
-                    Kc {calc.kc.toFixed(2)}
+                    {seasonPlainLabel}
                   </span>
                 </div>
                 <div
@@ -663,10 +669,10 @@ export default function OverviewPage() {
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <p className="font-mono-tabular text-[10px] uppercase tracking-[0.14em] text-[#1D6FA5] dark:text-[#38A3E0]">
-                  Ayers &amp; Westcot 1/(1−LF) Model
+                  {salinityPlainLabel} · {seasonPlainLabel}
                 </p>
                 <h2 className="mt-0.5 font-editorial text-xl font-semibold text-[var(--ink-primary)]">
-                  FAO-56 Target vs. 300 L Traditional Flood Baseline
+                  Today&apos;s Water Target vs. 300 L Flood Baseline
                 </h2>
               </div>
               <Link
@@ -682,8 +688,7 @@ export default function OverviewPage() {
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-[var(--ink-primary)]">
-                    FAO-56 Target ({IRRIGATION_MODES[mode].label} · LF{" "}
-                    {calc.salinityConfig.leachingPct}%)
+                    Recommended ({modeEfficiencyLabel} · {salinityPlainLabel})
                   </span>
                   <span
                     className={`font-mono-tabular font-bold ${
@@ -731,6 +736,70 @@ export default function OverviewPage() {
               </div>
             </div>
 
+            {/* Collapsible Agronomy & EAD Formula (keeps Today view plain-language for farmers) */}
+            <div>
+              <button
+                type="button"
+                aria-expanded={showFormula}
+                onClick={() => setShowFormula((v) => !v)}
+                className="inline-flex items-center gap-1.5 font-mono-tabular text-[11px] font-semibold text-[var(--ink-secondary)] hover:text-[#14362B] dark:hover:text-[#DEC298] transition-colors"
+              >
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                    showFormula ? "rotate-180" : ""
+                  }`}
+                />
+                <span>Agronomy &amp; EAD Formula</span>
+              </button>
+              <AnimatePresence initial={false}>
+                {showFormula && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.2, ease: MOTION_EASE }}
+                    className="overflow-hidden"
+                  >
+                    <div className="mt-2.5 grid grid-cols-2 gap-2 rounded-xl border border-[var(--hairline)] bg-[var(--surface-subtle)] p-3 font-mono-tabular text-[11px] text-[var(--ink-secondary)] sm:grid-cols-4">
+                      <div>
+                        <span className="block text-[9px] uppercase tracking-wider text-[var(--ink-muted)]">
+                          FAO-56 Crop
+                        </span>
+                        <span className="font-semibold text-[var(--ink-primary)]">
+                          ET₀ {weather.et0.toFixed(1)} · Kc {calc.kc.toFixed(2)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[9px] uppercase tracking-wider text-[var(--ink-muted)]">
+                          Ayers &amp; Westcot
+                        </span>
+                        <span className="font-semibold text-[var(--ink-primary)]">
+                          1/(1−{calc.salinityConfig.leachingFraction.toFixed(2)}) · LF{" "}
+                          {calc.salinityConfig.leachingPct}%
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[9px] uppercase tracking-wider text-[var(--ink-muted)]">
+                          Emitter Flow
+                        </span>
+                        <span className="font-semibold text-[var(--ink-primary)]">
+                          @{calc.effectiveFlowLphPerTree} L/hr
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[9px] uppercase tracking-wider text-[var(--ink-muted)]">
+                          Salinity EC
+                        </span>
+                        <span className="font-semibold text-[var(--ink-primary)]">
+                          {calc.salinityConfig.ecRange}
+                        </span>
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
             {/* Peak Summer Deficit Alert */}
             <AnimatePresence initial={false}>
               {calc.peakSummerDeficitWarning && (
@@ -769,23 +838,57 @@ export default function OverviewPage() {
                 </p>
                 <p className="mt-0.5 text-[11px] text-[var(--ink-secondary)]">
                   {palmCount.toLocaleString()} palms ·{" "}
-                  {calc.dailySavedRuntimeMinutes}m less pumping
+                  {calc.dailySavedRuntimeMinutes} min less pumping
                 </p>
               </div>
 
               <div className="border-t-2 border-[#157347] pt-3 dark:border-[#34D399]">
-                <p className="font-mono-tabular text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
-                  Farmer Pump ROI
-                </p>
+                <div className="flex items-center justify-between gap-1.5">
+                  <p className="font-mono-tabular text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                    Farmer Pump ROI
+                  </p>
+                  <div
+                    role="radiogroup"
+                    aria-label="Pump energy source"
+                    className="inline-flex items-center rounded-md border border-[var(--hairline)] bg-[var(--surface-subtle)] p-0.5 text-[10px] font-semibold"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={energySource === "electric"}
+                      onClick={() => updateParams({ energySource: "electric" })}
+                      className={`rounded px-1.5 py-0.5 transition-colors ${
+                        energySource === "electric"
+                          ? "bg-[#157347] text-white dark:bg-[#34D399] dark:text-[#0A1310]"
+                          : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      Electric
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={energySource === "diesel"}
+                      onClick={() => updateParams({ energySource: "diesel" })}
+                      className={`rounded px-1.5 py-0.5 transition-colors ${
+                        energySource === "diesel"
+                          ? "bg-[#157347] text-white dark:bg-[#34D399] dark:text-[#0A1310]"
+                          : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      Diesel
+                    </button>
+                  </div>
+                </div>
                 <p className="mt-1 font-editorial text-2xl font-bold text-[#157347] dark:text-[#34D399] tabular-nums">
-                  AED <AnimatedNumber value={pumpSavings.monthlySavingsAed} />
+                  AED <AnimatedNumber value={pumpSavings.annualSavingsAed} />
                   <span className="font-mono-tabular text-xs font-semibold">
-                    /mo
+                    /yr
                   </span>
                 </p>
                 <p className="mt-0.5 text-[11px] text-[var(--ink-secondary)]">
-                  {pumpKw} kW {energySource} · {pumpSavings.monthlySavedHours}{" "}
-                  hrs/mo
+                  {energySource === "diesel" ? "Diesel pump" : "Electric"} ({pumpKw} kW) · ~AED{" "}
+                  {pumpSavings.monthlySavingsAed}/mo + less pump wear
                 </p>
               </div>
 
@@ -850,7 +953,15 @@ export default function OverviewPage() {
                 dailyMsg.dir === "rtl" ? "font-arabic text-base" : ""
               }`}
             >
-              {dailyMsg.text}
+              {parseWhatsAppBoldSegments(dailyMsg.text).map((seg, idx) =>
+                seg.bold ? (
+                  <strong key={idx} className="font-semibold text-[var(--ink-primary)]">
+                    {seg.text}
+                  </strong>
+                ) : (
+                  <span key={idx}>{seg.text}</span>
+                )
+              )}
             </div>
 
             {dispatchSentToast && (

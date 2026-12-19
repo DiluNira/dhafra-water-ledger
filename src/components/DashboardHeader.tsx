@@ -51,6 +51,7 @@ export function DashboardHeader() {
     selectFarm,
   } = useAppState();
 
+  const isHome = isRouteActive(pathname, "/");
   const isLoginActive = isRouteActive(pathname, "/login");
 
   return (
@@ -129,29 +130,31 @@ export function DashboardHeader() {
             })}
           </nav>
 
-          {/* Right Controls: Operational Date-Farm Selector + Account Icon + Light/Dark Toggle */}
+          {/* Right Controls: Operational Date-Farm Selector (hidden on / where masthead switcher lives) + Account + Theme */}
           <div className="flex shrink-0 items-center gap-2">
-            <div className="relative flex items-center">
-              <Trees
-                className="pointer-events-none absolute left-3 h-4 w-4 text-[#14362B] dark:text-[#DEC298]"
-                strokeWidth={1.75}
-              />
-              <label htmlFor="header-farm-select" className="sr-only">
-                Select farm
-              </label>
-              <select
-                id="header-farm-select"
-                value={activeFarm.id}
-                onChange={(e) => selectFarm(e.target.value)}
-                className="h-11 max-w-[136px] truncate rounded-full border border-[var(--hairline)] bg-[var(--surface-subtle)] pl-9 pr-7 text-sm font-medium text-[var(--ink-primary)] transition-transform duration-150 hover:border-[var(--gold)] cursor-pointer sm:max-w-[200px]"
-              >
-                {operationalFarms.map((farm) => (
-                  <option key={farm.id} value={farm.id}>
-                    {farm.shortName}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {!isHome && (
+              <div className="relative flex items-center">
+                <Trees
+                  className="pointer-events-none absolute left-3 h-4 w-4 text-[#14362B] dark:text-[#DEC298]"
+                  strokeWidth={1.75}
+                />
+                <label htmlFor="header-farm-select" className="sr-only">
+                  Select farm
+                </label>
+                <select
+                  id="header-farm-select"
+                  value={activeFarm.id}
+                  onChange={(e) => selectFarm(e.target.value)}
+                  className="h-11 max-w-[136px] truncate rounded-full border border-[var(--hairline)] bg-[var(--surface-subtle)] pl-9 pr-7 text-sm font-medium text-[var(--ink-primary)] transition-transform duration-150 hover:border-[var(--gold)] cursor-pointer sm:max-w-[200px]"
+                >
+                  {operationalFarms.map((farm) => (
+                    <option key={farm.id} value={farm.id}>
+                      {farm.shortName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <Link
               href="/login"

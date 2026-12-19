@@ -21,6 +21,7 @@ export default function LedgerPage() {
     ocrBonusLitres,
     totalVerifiedSaved30d,
     displaySavedPct,
+    updateParams,
   } = useAppState();
 
   return (
@@ -114,22 +115,55 @@ export default function LedgerPage() {
         aria-label="Economic buyer model"
         className="grid grid-cols-1 sm:grid-cols-2 gap-5"
       >
-        <div className="emblem-card p-5 space-y-2">
-          <div className="flex items-center justify-between gap-2">
+        <div className="emblem-card p-5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--ink-primary)]">
               <Zap className="h-4 w-4 text-[#157347] dark:text-[#34D399]" />
               <span>Borehole Pump Energy Savings</span>
             </span>
-            <EmblemChip variant="emerald">Editable Estimate</EmblemChip>
+            <div
+              role="radiogroup"
+              aria-label="Pump energy source"
+              className="inline-flex items-center rounded-lg border border-[var(--hairline)] bg-[var(--surface-subtle)] p-0.5 text-[11px] font-semibold"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={energySource === "electric"}
+                onClick={() => updateParams({ energySource: "electric" })}
+                className={`rounded-md px-2 py-0.5 transition-colors ${
+                  energySource === "electric"
+                    ? "bg-[#157347] text-white dark:bg-[#34D399] dark:text-[#0A1310]"
+                    : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                Electric
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={energySource === "diesel"}
+                onClick={() => updateParams({ energySource: "diesel" })}
+                className={`rounded-md px-2 py-0.5 transition-colors ${
+                  energySource === "diesel"
+                    ? "bg-[#157347] text-white dark:bg-[#34D399] dark:text-[#0A1310]"
+                    : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                Diesel
+              </button>
+            </div>
           </div>
           <p className="text-2xl font-bold text-[#157347] dark:text-[#34D399] tabular-nums">
-            AED {pumpSavings.monthlySavingsAed.toLocaleString()}/month
+            AED {pumpSavings.annualSavingsAed.toLocaleString()}/yr{" "}
+            <span className="text-xs font-semibold text-[var(--ink-secondary)]">
+              ({energySource === "diesel" ? "Diesel pump" : "Electric"})
+            </span>
           </p>
           <p className="text-xs text-[var(--ink-secondary)]">
-            Based on {pumpKw} kW borehole pump ({energySource}) saving{" "}
-            {pumpSavings.monthlySavedHours} hrs/mo (~AED{" "}
-            {pumpSavings.annualSavingsAed.toLocaleString()}/yr). Adjust kW &amp;
-            tariff on the Today view.
+            ~AED {pumpSavings.monthlySavingsAed.toLocaleString()}/mo · {pumpKw}{" "}
+            kW borehole pump saving {pumpSavings.monthlySavedHours} hrs/mo +
+            reduced pump wear &amp; maintenance.
           </p>
         </div>
 
@@ -180,7 +214,7 @@ export default function LedgerPage() {
               Dhafra Water Ledger
             </p>
             <p className="text-xs leading-relaxed text-[var(--ink-primary)] sm:col-span-8 sm:text-sm">
-              Zero hardware, 4-language WhatsApp, Ayers &amp; Westcot <span className="font-mono-tabular">1/(1−LF)</span> salinity flushing, immediate pump energy savings (AED/month), and ground-level MRV supporting EAD&apos;s 2025–2050 Adaptation Plan.
+              Zero hardware, 4-language WhatsApp, Ayers &amp; Westcot <span className="font-mono-tabular">1/(1−LF)</span> salinity flushing, immediate pump energy savings (AED/yr), and ground-level MRV supporting EAD&apos;s 2025–2050 Adaptation Plan.
             </p>
           </div>
         </div>
